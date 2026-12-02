@@ -12,5 +12,11 @@ export function inventorySummary(products = [], suppliers = []) {
   }
 }
 
+export function productAtWarehouse(product, balances, warehouseId) {
+  const balance = balances?.find(row => row.warehouseId === warehouseId)
+  if (!balance) return null
+  return { ...product, warehouse: balance.warehouse, stock: balance.quantity, reserved: balance.reservedQuantity }
+}
+
 export const withLiveWarehouseTotals = warehouses => warehouses
 export const withLiveCatalogTotals = records => records

@@ -2,7 +2,13 @@ export const peso = value => new Intl.NumberFormat('en-PH',{style:'currency',cur
 export const pesoAmount = value => new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)
 export const number = value => new Intl.NumberFormat('en-PH').format(Number(value)||0)
 export const shortDate = value => value ? new Date(value).toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'}) : '—'
-export const productStatus = product => product.inactive ? 'Inactive' : product.stock-product.reserved<=0 ? 'Out of Stock' : product.stock-product.reserved<=(product.reorder||product.min) ? 'Low Stock' : 'In Stock'
+export function productStatus(product) {
+  if (product.status === 'ARCHIVED') return 'Archived'
+  if (product.inactive) return 'Inactive'
+  const available = product.stock - product.reserved
+  if (available <= 0) return 'Out of Stock'
+  return available <= (product.reorder || product.min) ? 'Low Stock' : 'In Stock'
+}
 export const downloadCsv = (filename,headers,rows) => {
   const escape = value => `"${String(value??'').replaceAll('"','""')}"`
   const csv = '\ufeff'+[headers,...rows].map(row=>row.map(escape).join(',')).join('\r\n')

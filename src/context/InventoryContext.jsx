@@ -102,20 +102,21 @@ export function InventoryProvider({ children }) {
     reorderPoint: Number(product.reorder) || 0, purchaseCost: Number(product.cost) || 0,
     warrantyMonths: Number.parseInt(product.warranty, 10) || 0,
     trackSerialNumbers: Boolean(product.serialTracking),
-    image: await productsApi.uploadProductImage(product.image),
-    status: product.inactive ? 'INACTIVE' : 'ACTIVE'
+    image: await productsApi.uploadProductImage(product.image)
   })
   const saveProduct = product => run(async () => {
     const payload = await productPayload(product)
     const response = product.id ? await productsApi.updateProduct(product.id, payload) : await productsApi.createProduct(payload)
     return response.data.id
   }, product.id ? 'Product updated.' : 'Product created.')
-  const archiveProduct = id => run(() => productsApi.updateProduct(id, {
-    status: data.products.find(product => product.id === id)?.inactive ? 'ACTIVE' : 'INACTIVE'
-  }), 'Product status updated.')
+  const archiveProduct = id => {
+    const reactivate = data.products.find(product => product.id === id)?.inactive
+    return run(() => reactivate ? productsApi.updateProduct(id, { status: 'ACTIVE' }) : productsApi.archiveProduct(id),
+      reactivate ? 'Product reactivated.' : 'Product archived.')
+  }
   const adjustStock = form => run(() => inventoryApi.adjustStock({
     productId: form.productId,
-    warehouseId: requiredId(data.warehouses, form.warehouse, 'warehouse'),
+    warehouseId: form.warehouseId,
     type: enumValue(form.type), quantity: Number(form.quantity), reason: form.reason,
     referenceNumber: form.reference || undefined, notes: form.notes || undefined,
     serialNumbers: form.serialNumbers?.split(/[\n,]+/).map(value => value.trim()).filter(Boolean)
