@@ -1,0 +1,81 @@
+import { useEffect, useState } from 'react'
+import { apiRequest } from '../../lib/api.js'
+import { pesoAmount } from '../../lib/format.js'
+
+export const DELIVERY = 'DELIVERY_RECEIPT'
+export const BILLING = 'BILLING_STATEMENT'
+export const labels = { [DELIVERY]: 'Delivery receipt', [BILLING]: 'Billing statement' }
+export const maxItems = 100
+export const documentNumberPattern = String.raw`[A-Za-z0-9][A-Za-z0-9._\/\-]{0,19}`
+export const amount = cents => cents == null ? '—' : pesoAmount(Number(cents) / 100)
+
+function minorUnits(value, fractionDigits, pattern) {
+  if (!value || !pattern.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  return BigInt((whole || '0') + fraction.padEnd(fractionDigits, '0'))
+}
+
+export function itemTotal(item) {
+  const quantity = minorUnits(item.quantity, 3, /^\d{0,4}(?:\.\d{1,3})?$/)
+  const price = minorUnits(item.unitPrice, 2, /^\d{0,7}(?:\.\d{1,2})?$/)
+  return quantity === null || price === null ? null : (quantity * price + 500n) / 1000n
+}
+
+export function documentDate(record) {
+  return record.date ? new Date(`${record.date}T00:00:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : record.dateLabel || '—'
+}
+
+export function trackingRequest(path, options) {
+  return apiRequest(`/document-tracking${path}`, options)
+}
+
+export function trackingPath(path, params) {
+  const query = new URLSearchParams(Object.entries(params).filter(([, value]) => Boolean(value)))
+  return query.size ? `${path}?${query}` : path
+}
+
+export function useTrackingResource(path) {
+  const [result, setResult] = useState({ path: null, data: null, error: '' })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!path) return
+    let cancelled = false
+    setResult({ path: null, data: null, error: '' })
+    trackingRequest(path).then(data => {
+      if (!cancelled) setResult({ path, data, error: '' })
+    }).catch(error => {
+      if (!cancelled) setResult({ path, data: null, error: error.message })
+    })
+    return () => { cancelled = true }
+  }, [path, attempt])
+  const loading = Boolean(path) && result.path !== path
+  return { data: loading ? null : result.data, error: loading ? '' : result.error, loading, reload: () => setAttempt(value => value + 1) }
+}
+
+export async function getExport(record, format) {
+  const path = `/documents/${record.id}/${format}`
+  if (format === 'pdf') {
+    const blob = await trackingRequest(path, { responseType: 'blob', timeoutMs: 125_000 })
+    const reference = [record.number, record.sourceSheet].filter(Boolean).join('-') || 'document'
+    const prefix = record.type === BILLING ? 'BL' : 'DR'
+    return { blob, filename: `${prefix}-${reference.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf` }
+  }
+  const { data } = await trackingRequest(path, { timeoutMs: 125_000 })
+  const workbook = Uint8Array.from(atob(data.workbook), character => character.charCodeAt(0))
+  return {
+    filename: data.filename,
+    html: data.html,
+    blob: new Blob([workbook], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+  }
+}
+
+export function downloadExport({ blob, filename }) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}

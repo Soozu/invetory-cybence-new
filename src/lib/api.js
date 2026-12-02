@@ -12,9 +12,9 @@ export class ApiError extends Error {
 
 const REQUEST_TIMEOUT_MS = 15000
 
-async function fetchWithTimeout(url, options = {}) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController()
-  const timeout = globalThis.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timeout = globalThis.setTimeout(() => controller.abort(), timeoutMs)
   try {
     return await fetch(url, { ...options, signal: controller.signal })
   } catch (error) {
@@ -58,7 +58,7 @@ export async function refreshSession() {
   return refreshPromise
 }
 
-export async function apiRequest(path, { method = 'GET', body, params, retry = true, responseType = 'json' } = {}) {
+export async function apiRequest(path, { method = 'GET', body, params, retry = true, responseType = 'json', timeoutMs } = {}) {
   const query = params ? `?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value !== null && value !== undefined)).toString()}` : ''
   const headers = { ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }
   if (body !== undefined && !(body instanceof FormData)) headers['Content-Type'] = 'application/json'
@@ -66,13 +66,13 @@ export async function apiRequest(path, { method = 'GET', body, params, retry = t
   try {
     response = await fetchWithTimeout(`${API_URL}${path}${query}`, {
       method, headers, credentials: 'include', body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body)
-    })
+    }, timeoutMs)
   } catch (error) {
     if (error instanceof ApiError) throw error
     throw new ApiError(0, 'Cannot connect to the TechStock API. Check that the backend and MySQL are running.')
   }
   if (response.status === 401 && retry && !path.startsWith('/auth/')) {
-    try { await refreshSession(); return apiRequest(path, { method, body, params, retry: false, responseType }) }
+    try { await refreshSession(); return apiRequest(path, { method, body, params, retry: false, responseType, timeoutMs }) }
     catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) throw error
       accessToken = null
@@ -81,5 +81,6 @@ export async function apiRequest(path, { method = 'GET', body, params, retry = t
     }
   }
   if (response.ok && responseType === 'blob') return response.blob()
+  if (response.status === 204) return null
   return parseResponse(response)
 }

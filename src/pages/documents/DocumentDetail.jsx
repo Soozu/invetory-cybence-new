@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowDownToLine, ArrowLeft, FileSpreadsheet, FileText } from 'lucide-react'
+import { Badge, Button, Card, LoadingSkeleton, Modal, PageHeader } from '../../components/ui.jsx'
+import { DocumentActions, DocumentError } from './DocumentActions.jsx'
+import { amount, BILLING, documentDate, downloadExport, getExport, itemTotal, labels, useTrackingResource } from './documentTracking.js'
+
+function ExportPreview({ preview, close }) {
+  const [url, setUrl] = useState('')
+  const { blob, filename, format, html } = preview
+  const pdf = format === 'pdf'
+  const label = pdf ? 'PDF' : 'Excel'
+
+  useEffect(() => {
+    if (!pdf) return
+    const link = URL.createObjectURL(blob)
+    setUrl(link)
+    return () => URL.revokeObjectURL(link)
+  }, [blob, pdf])
+
+  return <Modal open onOpenChange={open => { if (!open) close() }} title={`${label} preview`} description={filename} width="max-w-6xl"
+    footer={<Button icon={ArrowDownToLine} onClick={() => downloadExport(preview)}>Download {label}</Button>}>
+    {pdf ? url && <iframe title="Document PDF" src={url} className="h-[65vh] w-full rounded-lg border divider bg-white" />
+      : <iframe title="Excel worksheet" sandbox="" srcDoc={html} className="h-[65vh] w-full rounded-lg border divider bg-white" />}
+  </Modal>
+}
+
+function LineItems({ record }) {
+  const billing = record.type === BILLING
+  const columns = billing ? ['Description', 'Unit', 'Quantity', 'Unit price', 'Amount'] : ['Description', 'Unit', 'Quantity', 'Received', 'Remarks']
+  return <Card className="overflow-hidden">
+    <div className="border-b divider px-5 py-4"><h2 className="font-display text-base font-bold">Line items</h2></div>
+    <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-[13px]">
+      <thead className="table-head"><tr>{columns.map(label => <th key={label} scope="col" className="px-4 py-3 text-xs font-bold">{label}</th>)}</tr></thead>
+      <tbody>{record.items.map((item, index) => <tr key={index} className="table-row border-t align-top">
+        <td className="w-1/2 whitespace-pre-wrap px-4 py-3 font-medium">{item.description}</td>
+        <td className="px-4 py-3">{item.unit || '—'}</td><td className="px-4 py-3 tabular-nums">{item.quantity || '—'}</td>
+        {billing ? <>
+          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{item.unitPrice ? (record.imported ? item.unitPrice : amount(Math.round(Number(item.unitPrice) * 100))) : '—'}</td>
+          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{record.imported ? item.amount || '—' : amount(itemTotal(item))}</td>
+        </> : <>
+          <td className="px-4 py-3 tabular-nums">{item.received || '—'}</td><td className="whitespace-pre-wrap px-4 py-3">{item.remarks || '—'}</td>
+        </>}
+      </tr>)}</tbody>
+    </table></div>
+    {billing && <div className="flex justify-between border-t divider px-5 py-4 font-semibold"><span>{record.imported ? 'Recorded total' : 'Total amount due'}</span><span className="tabular-nums">{amount(record.totalCents)}</span></div>}
+  </Card>
+}
+
+export default function DocumentDetail() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const resource = useTrackingResource(`/documents/${id}`)
+  const [preview, setPreview] = useState(null)
+  const [pending, setPending] = useState('')
+  const [error, setError] = useState('')
+  if (resource.loading) return <LoadingSkeleton rows={5} />
+  if (resource.error) return <DocumentError message={resource.error} onRetry={resource.reload} />
+  const record = resource.data.data
+  const metadata = [['Date', documentDate(record)], ['Customer ID', record.customerId], ['RFQ', record.rfqNumber || record.reference], ['Workbook', record.sourceWorkbook], ['Worksheet', record.sourceSheet]]
+
+  async function openPreview(format) {
+    setPending(format)
+    setError('')
+    try { setPreview({ format, ...await getExport(record, format) }) }
+    catch (failure) { setError(failure.message) }
+    finally { setPending('') }
+  }
+
+  return <>
+    <Link to="/documents" className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />Documents</Link>
+    <PageHeader title={record.number ? `${labels[record.type]} ${record.number}` : labels[record.type]}
+      subtitle={record.imported ? 'Record from a client workbook' : undefined}
+      actions={<>
+        {record.archivedAt && <Badge>Archived</Badge>}
+        <Button variant="secondary" icon={FileText} loading={pending === 'pdf'} disabled={Boolean(pending)} onClick={() => openPreview('pdf')}>Preview PDF</Button>
+        <Button variant="secondary" icon={FileSpreadsheet} loading={pending === 'excel'} disabled={Boolean(pending)} onClick={() => openPreview('excel')}>Preview Excel</Button>
+        <DocumentActions detail record={record} onChanged={resource.reload} onDeleted={() => navigate('/documents')} />
+      </>} />
+    {error && <div className="mb-4"><DocumentError message={error} /></div>}
+    <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+      <Card className="px-5 py-4">
+        <h2 className="mb-3 font-display text-base font-bold">Client</h2>
+        <Link to={`/documents/clients/${record.clientId}`} className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-500">{record.clientName}</Link>
+        {record.clientAddress && <p className="mt-2 whitespace-pre-line text-sm subtle">{record.clientAddress}</p>}
+      </Card>
+      <Card className="px-5 py-4">
+        <h2 className="mb-3 font-display text-base font-bold">Document details</h2>
+        <dl className="grid gap-4 text-sm sm:grid-cols-2">{metadata.filter(([, value]) => Boolean(value)).map(([label, value]) => <div key={label}>
+          <dt className="text-xs subtle">{label}</dt><dd className="mt-1 break-words font-medium">{value}</dd>
+        </div>)}</dl>
+      </Card>
+    </div>
+    <LineItems record={record} />
+    {preview && <ExportPreview preview={preview} close={() => setPreview(null)} />}
+  </>
+}

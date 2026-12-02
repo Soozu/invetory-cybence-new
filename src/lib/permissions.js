@@ -7,6 +7,7 @@ export function can(user, permission) {
 }
 
 export function routePermission(path) {
+  if (path === '/documents' || path.startsWith('/documents/')) return { admin:true }
   if (path.startsWith('/system/')) return { admin:true }
   if (path.startsWith('/imports')) return 'imports.VIEW'
   if (path.startsWith('/attachments')) return 'attachments.VIEW'
