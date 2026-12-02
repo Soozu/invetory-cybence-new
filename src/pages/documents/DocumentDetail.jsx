@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowDownToLine, ArrowLeft, FileSpreadsheet, FileText } from 'lucide-react'
 import { Badge, Button, Card, LoadingSkeleton, Modal, PageHeader } from '../../components/ui.jsx'
 import { DocumentActions, DocumentError } from './DocumentActions.jsx'
-import { amount, BILLING, documentDate, downloadExport, getExport, itemTotal, labels, useTrackingResource } from './documentTracking.js'
+import { amount, BILLING, QUOTE, documentDate, downloadExport, getExport, itemTotal, labels, useTrackingResource } from './documentTracking.js'
 
 function ExportPreview({ preview, close }) {
   const [url, setUrl] = useState('')
@@ -26,8 +26,11 @@ function ExportPreview({ preview, close }) {
 }
 
 function LineItems({ record }) {
-  const billing = record.type === BILLING
-  const columns = billing ? ['Description', 'Unit', 'Quantity', 'Unit price', 'Amount'] : ['Description', 'Unit', 'Quantity', 'Received', 'Remarks']
+  const quote = record.type === QUOTE
+  const priced = record.type === BILLING || quote
+  const columns = priced ? ['Description', 'Unit', 'Quantity', 'Unit price', 'Amount'] : ['Description', 'Unit', 'Quantity', 'Received', 'Remarks']
+  const format = cents => amount(cents, record.currency)
+  const totalLabel = quote ? 'Quote total' : record.imported ? 'Recorded total' : 'Total amount due'
   return <Card className="overflow-hidden">
     <div className="border-b divider px-5 py-4"><h2 className="font-display text-base font-bold">Line items</h2></div>
     <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-[13px]">
@@ -35,15 +38,15 @@ function LineItems({ record }) {
       <tbody>{record.items.map((item, index) => <tr key={index} className="table-row border-t align-top">
         <td className="w-1/2 whitespace-pre-wrap px-4 py-3 font-medium">{item.description}</td>
         <td className="px-4 py-3">{item.unit || '—'}</td><td className="px-4 py-3 tabular-nums">{item.quantity || '—'}</td>
-        {billing ? <>
-          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{item.unitPrice ? (record.imported ? item.unitPrice : amount(Math.round(Number(item.unitPrice) * 100))) : '—'}</td>
-          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{record.imported ? item.amount || '—' : amount(itemTotal(item))}</td>
+        {priced ? <>
+          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{item.unitPrice ? (record.imported ? item.unitPrice : format(Math.round(Number(item.unitPrice) * 100))) : '—'}</td>
+          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{record.imported ? item.amount || '—' : format(itemTotal(item))}</td>
         </> : <>
           <td className="px-4 py-3 tabular-nums">{item.received || '—'}</td><td className="whitespace-pre-wrap px-4 py-3">{item.remarks || '—'}</td>
         </>}
       </tr>)}</tbody>
     </table></div>
-    {billing && <div className="flex justify-between border-t divider px-5 py-4 font-semibold"><span>{record.imported ? 'Recorded total' : 'Total amount due'}</span><span className="tabular-nums">{amount(record.totalCents)}</span></div>}
+    {priced && <div className="flex justify-between border-t divider px-5 py-4 font-semibold"><span>{totalLabel}</span><span className="tabular-nums">{format(record.totalCents)}</span></div>}
   </Card>
 }
 
@@ -57,7 +60,17 @@ export default function DocumentDetail() {
   if (resource.loading) return <LoadingSkeleton rows={5} />
   if (resource.error) return <DocumentError message={resource.error} onRetry={resource.reload} />
   const record = resource.data.data
-  const metadata = [['Date', documentDate(record)], ['Customer ID', record.customerId], ['RFQ', record.rfqNumber || record.reference], ['Workbook', record.sourceWorkbook], ['Worksheet', record.sourceSheet]]
+  const quote = record.type === QUOTE
+  const details = record.details ?? {}
+  const metadata = [
+    ['Date', documentDate(record)], ['Customer ID', record.customerId],
+    ['RFQ', record.rfqNumber || (quote ? '' : record.reference)],
+    ['Workbook', record.sourceWorkbook], ['Worksheet', record.sourceSheet],
+    ...(quote ? [
+      ['Currency', record.currency], ['Company signature', details.includeSignature ? 'E-sign' : 'No e-sign'],
+      ['Recorded payment terms', details.paymentTerms], ['Recorded delivery terms', details.deliveryTerms],
+    ] : []),
+  ]
 
   async function openPreview(format) {
     setPending(format)
@@ -92,6 +105,10 @@ export default function DocumentDetail() {
       </Card>
     </div>
     <LineItems record={record} />
+    {quote && details.notes && <Card className="mt-5 p-5">
+      <h2 className="mb-3 font-display text-base font-bold">Quote notes</h2>
+      <p className="whitespace-pre-wrap text-sm">{details.notes}</p>
+    </Card>}
     {preview && <ExportPreview preview={preview} close={() => setPreview(null)} />}
   </>
 }

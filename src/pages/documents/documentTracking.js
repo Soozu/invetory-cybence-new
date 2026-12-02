@@ -4,10 +4,17 @@ import { pesoAmount } from '../../lib/format.js'
 
 export const DELIVERY = 'DELIVERY_RECEIPT'
 export const BILLING = 'BILLING_STATEMENT'
-export const labels = { [DELIVERY]: 'Delivery receipt', [BILLING]: 'Billing statement' }
+export const QUOTE = 'SALES_QUOTE'
+export const labels = { [DELIVERY]: 'Delivery receipt', [BILLING]: 'Billing statement', [QUOTE]: 'Quote' }
 export const maxItems = 100
 export const documentNumberPattern = String.raw`[A-Za-z0-9][A-Za-z0-9._\/\-]{0,19}`
-export const amount = cents => cents == null ? '—' : pesoAmount(Number(cents) / 100)
+export function amount(cents, currency = 'PHP') {
+  if (cents == null) return '—'
+  const units = Number(cents) / 100
+  return currency === 'PHP' ? pesoAmount(units) : new Intl.NumberFormat('en-PH', {
+    style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: 2, maximumFractionDigits: 2,
+  }).format(units)
+}
 
 function minorUnits(value, fractionDigits, pattern) {
   if (!value || !pattern.test(value)) return null
@@ -57,7 +64,7 @@ export async function getExport(record, format) {
   if (format === 'pdf') {
     const blob = await trackingRequest(path, { responseType: 'blob', timeoutMs: 125_000 })
     const reference = [record.number, record.sourceSheet].filter(Boolean).join('-') || 'document'
-    const prefix = record.type === BILLING ? 'BL' : 'DR'
+    const prefix = record.type === QUOTE ? 'QUOTE' : record.type === BILLING ? 'BL' : 'DR'
     return { blob, filename: `${prefix}-${reference.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf` }
   }
   const { data } = await trackingRequest(path, { timeoutMs: 125_000 })

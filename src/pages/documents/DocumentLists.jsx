@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowUpRight, FileText, Plus, Search, Users } from 'lucide-r
 import ServerTable from '../../components/ServerTable.jsx'
 import { Badge, Button, Card, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
 import { DocumentActions, DocumentError } from './DocumentActions.jsx'
-import { amount, BILLING, DELIVERY, documentDate, labels, trackingPath, useTrackingResource } from './documentTracking.js'
+import { amount, BILLING, DELIVERY, QUOTE, documentDate, labels, trackingPath, useTrackingResource } from './documentTracking.js'
 
 const recordLink = 'font-semibold text-brand-600 hover:underline dark:text-brand-500'
 
@@ -16,7 +16,7 @@ function documentColumns(showClient, reload) {
     </div> },
     ...(showClient ? [{ key: 'client', label: 'Client', render: row => <Link to={`/documents/clients/${row.clientId}`} className={recordLink}>{row.clientName}</Link> }] : []),
     { key: 'date', label: 'Date', render: row => <span className="whitespace-nowrap">{documentDate(row)}</span> },
-    { key: 'totalCents', label: 'Amount', render: row => <span className="whitespace-nowrap tabular-nums">{amount(row.totalCents)}</span> },
+    { key: 'totalCents', label: 'Amount', render: row => <span className="whitespace-nowrap tabular-nums">{amount(row.totalCents, row.currency)}</span> },
     { key: 'status', label: 'Status', render: row => <Badge>{row.archivedAt ? 'Archived' : row.imported ? 'From workbook' : 'Active'}</Badge> },
     { key: 'actions', label: <span className="sr-only">Actions</span>, render: row => <DocumentActions record={row} onChanged={reload} /> },
   ]
@@ -54,6 +54,7 @@ function DocumentTable({ clientId }) {
         <span className="mb-1.5 block text-xs font-semibold">Document type</span>
         <select className="field min-w-36" value={type} onChange={event => change('type', event.target.value)}>
           <option value="">All types</option><option value={DELIVERY}>Delivery receipts</option><option value={BILLING}>Billing statements</option>
+          <option value={QUOTE}>Quotes</option>
         </select>
       </label>
       <label>
@@ -73,7 +74,7 @@ function DocumentTable({ clientId }) {
 export function Documents() {
   const navigate = useNavigate()
   return <>
-    <PageHeader title="Documents" subtitle="Track delivery receipts and billing statements in one list."
+    <PageHeader title="Documents" subtitle="Track delivery receipts, billing statements, and quotes in one list."
       actions={<><Button variant="secondary" icon={Users} onClick={() => navigate('/documents/clients')}>Clients</Button>
         <Button icon={Plus} onClick={() => navigate('/documents/new')}>New document</Button></>} />
     <DocumentTable />
@@ -93,7 +94,7 @@ export function DocumentClients() {
   const resource = useTrackingResource(trackingPath('/clients', { q, page }))
   const navigate = useNavigate()
   return <>
-    <PageHeader title="Clients" subtitle="Find a client to see their receipts and billing statements."
+    <PageHeader title="Clients" subtitle="Find a client to see their document history."
       actions={<Button variant="secondary" icon={FileText} onClick={() => navigate('/documents')}>All documents</Button>} />
     <Card className="mb-4 px-4 py-3 sm:px-5"><div className="max-w-xl">
       <SearchField label="Search clients" value={q} placeholder="Name or address" onChange={value => { setSearch(value); setPage(1) }} />
