@@ -7,6 +7,7 @@ import { pesoAmount as peso, shortDate } from '../../lib/format.js'
 import { Badge, Button, Card, EmptyState, Field, FilterBar, LoadingSkeleton, Modal, PageHeader, SearchInput, Select } from '../../components/ui.jsx'
 import ServerTable from '../../components/ServerTable.jsx'
 import * as api from '../../services/purchaseRequestService.js'
+import { ApprovalDeadlineDialog, manilaStamp } from './ProjectUi.jsx'
 
 const label = value => value.toLowerCase().replaceAll('_',' ').replace(/^./, character => character.toUpperCase())
 const newLine = () => ({ productId: '', description: '', quantity: 1, estimatedUnitCost: 0, notes: '' })
@@ -39,10 +40,78 @@ function ConversionDialog({ record, onClose, onConverted }) {
 
 export function PurchaseRequestDetail() {
   const { id }=useParams(),navigate=useNavigate(),{user,notify,refreshData}=useInventory(),[record,setRecord]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[version,setVersion]=useState(0),[decision,setDecision]=useState(null),[notes,setNotes]=useState(''),[pending,setPending]=useState(false),[converting,setConverting]=useState(false)
+  const [editingDeadline,setEditingDeadline] = useState(false)
   useEffect(()=>{let active=true;setLoading(true);setError('');api.getRequest(id).then(result=>{if(active)setRecord(result.data)}).catch(err=>{if(active)setError(err.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[id,version])
   const choose=action=>{setDecision(action);setNotes('');setError('')}
   async function act(event){event.preventDefault();setPending(true);setError('');try{const result=await api.requestAction(id,decision,{notes,expectedUpdatedAt:record.updatedAt});setRecord(result.data);setDecision(null);notify('Purchase request updated.')}catch(err){setError(err.message)}finally{setPending(false)}}
   if(loading)return <LoadingSkeleton rows={5}/>
   if(!record)return <Card><EmptyState title="Purchase request unavailable" description={error} action={<Button onClick={()=>setVersion(value=>value+1)}>Retry</Button>}/></Card>
-  return <><PageHeader eyebrow="Procurement · Purchase request" title={record.prNumber} subtitle={`${record.department} · ${record.warehouse.name}`} actions={<div className="flex flex-wrap gap-2">{record.status==='DRAFT'&&can(user,'purchase_requests.EDIT')&&<><Button variant="secondary" onClick={()=>navigate(`/procurement/purchase-requests/${id}/edit`)}>Edit draft</Button><Button onClick={()=>choose('submit')}>Submit for review</Button></>}{record.status==='SUBMITTED'&&can(user,'purchase_requests.APPROVE')&&<><Button onClick={()=>choose('approve')}>Approve request</Button><Button variant="danger" onClick={()=>choose('reject')}>Reject request</Button></>}{record.status==='APPROVED'&&!record.rfqs?.length&&can(user,'rfqs.CREATE')&&<Button variant="secondary" onClick={()=>navigate(`/procurement/rfqs/new?purchaseRequestId=${id}`)}>Create RFQ</Button>}{record.status==='APPROVED'&&!record.rfqs?.length&&can(user,'purchase_requests.CONVERT')&&can(user,'purchasing.CREATE')&&<Button onClick={()=>setConverting(true)}>Convert to draft PO</Button>}{!record.rfqs?.length&&!['CONVERTED','CANCELLED'].includes(record.status)&&can(user,'purchase_requests.EDIT')&&<Button variant="secondary" onClick={()=>choose('cancel')}>Cancel request</Button>}</div>}/>{error&&!decision&&<div className="mb-4 flex items-center gap-3"><p role="alert" className="text-sm text-rose-600">{error}</p><Button variant="secondary" onClick={()=>setVersion(value=>value+1)}>Reload request</Button></div>}<Card className="mb-5 p-5"><div className="mb-4 flex flex-wrap items-center gap-5"><Badge>{label(record.status)}</Badge><span className="text-sm">Requested by {record.requestedBy.firstName} {record.requestedBy.lastName}</span><span className="text-sm subtle">Required {shortDate(record.requiredDate)}</span></div><h2 className="text-xs font-semibold subtle">Justification</h2><p className="mt-2 whitespace-pre-wrap text-sm">{record.justification}</p>{record.approvalNotes&&<p className="mt-4 whitespace-pre-wrap text-sm">Review notes: {record.approvalNotes}</p>}{record.approvedBy&&<p className="mt-3 text-xs subtle">Approved by {record.approvedBy.firstName} {record.approvedBy.lastName} · {shortDate(record.approvedAt)}</p>}{record.rejectedBy&&<p className="mt-3 text-xs subtle">Rejected by {record.rejectedBy.firstName} {record.rejectedBy.lastName} · {shortDate(record.rejectedAt)}</p>}{record.rfqs?.map(rfq=><div key={rfq.id} className="mt-4 text-sm">{can(user,'rfqs.VIEW')?<Link className="font-semibold text-brand-600" to={`/procurement/rfqs/${rfq.id}`}>Open {rfq.rfqNumber} · {label(rfq.status)}</Link>:<span>Active RFQ · {label(rfq.status)}</span>}</div>)}{record.purchaseOrder&&can(user,'purchasing.VIEW')&&<Link className="mt-4 inline-block font-semibold text-brand-600" to={`/procurement/purchase-orders/${record.purchaseOrder.id}`}>Open {record.purchaseOrder.poNumber} · {label(record.purchaseOrder.status)}</Link>}</Card><ServerTable rows={record.items} pagination={{page:1,total:record.items.length,totalPages:1}} onPage={()=>{}} emptyTitle="No requested items" columns={[{key:'description',label:'Requested item',render:item=><><strong>{item.description}</strong><p className="mt-1 text-xs subtle">{item.product?.sku||(record.status==='CONVERTED'?'Originally requested as free text':'Free-text item · catalog mapping required for PO')}</p></>},{key:'quantity',label:'Quantity'},{key:'estimatedUnitCost',label:'Estimated unit cost',render:item=>peso(item.estimatedUnitCost)},{key:'estimate',label:'Estimated amount',render:item=>peso(Number(item.estimatedUnitCost)*item.quantity)},{key:'notes',label:'Notes'}]}/><Modal open={Boolean(decision)} onOpenChange={value=>!value&&!pending&&setDecision(null)} title={`${label(decision||'review')} purchase request`} description={`Confirm this action for ${record.prNumber}.`}><form onSubmit={act} className="space-y-4"><Field label="Review notes" required={decision==='reject'}><textarea aria-label="Request review notes" className="field" rows={3} required={decision==='reject'} minLength={decision==='reject'?2:undefined} maxLength={4000} value={notes} onChange={event=>setNotes(event.target.value)}/></Field>{error&&<p role="alert" className="text-sm text-rose-600">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" disabled={pending} onClick={()=>setDecision(null)}>Keep request</Button><Button type="submit" loading={pending}>Confirm {decision}</Button></div></form></Modal>{converting&&<ConversionDialog record={record} onClose={()=>setConverting(false)} onConverted={async result=>{await refreshData();setRecord(result.request);setConverting(false);notify(`Draft ${result.purchaseOrder.poNumber} created.`)}}/>}</>
+  const editable = can(user,'purchase_requests.EDIT')
+  const canSchedule = editable && ['DRAFT','SUBMITTED'].includes(record.status) && (!record.clientOrderId ||
+    can(user,{ all:['procurement_projects.VIEW','procurement_projects.EDIT'] }))
+  return <>
+    <PageHeader eyebrow="Procurement · Purchase request" title={record.prNumber} subtitle={`${record.department} · ${record.warehouse.name}`} actions={<div className="flex flex-wrap gap-2">
+      {record.status === 'DRAFT' && editable && <>
+        <Button variant="secondary" onClick={()=>navigate(`/procurement/purchase-requests/${id}/edit`)}>Edit draft</Button>
+        <Button onClick={()=>choose('submit')}>Submit for review</Button>
+      </>}
+      {record.status === 'SUBMITTED' && can(user,'purchase_requests.APPROVE') && <>
+        <Button onClick={()=>choose('approve')}>Approve request</Button>
+        <Button variant="danger" onClick={()=>choose('reject')}>Reject request</Button>
+      </>}
+      {record.status === 'APPROVED' && !record.rfqs?.length && can(user,'rfqs.CREATE') &&
+        <Button variant="secondary" onClick={()=>navigate(`/procurement/rfqs/new?purchaseRequestId=${id}`)}>Create RFQ</Button>}
+      {record.status === 'APPROVED' && !record.rfqs?.length && can(user,{ all:['purchase_requests.CONVERT','purchasing.CREATE'] }) &&
+        <Button onClick={()=>setConverting(true)}>Convert to draft PO</Button>}
+      {!record.rfqs?.length && !['CONVERTED','CANCELLED'].includes(record.status) && editable &&
+        <Button variant="secondary" onClick={()=>choose('cancel')}>Cancel request</Button>}
+    </div>}/>
+    {error && !decision && <div className="mb-4 flex items-center gap-3">
+      <p role="alert" className="text-sm text-rose-600">{error}</p>
+      <Button variant="secondary" onClick={()=>setVersion(value=>value+1)}>Reload request</Button>
+    </div>}
+    <Card className="mb-5 p-5">
+      <div className="mb-4 flex flex-wrap items-center gap-5">
+        <Badge>{label(record.status)}</Badge>
+        <span className="text-sm">Requested by {record.requestedBy.firstName} {record.requestedBy.lastName}</span>
+        <span className="text-sm subtle">Required {shortDate(record.requiredDate)}</span>
+        {(canSchedule || record.approvalDeadline) && <span className="text-sm subtle">Approval deadline {manilaStamp(record.approvalDeadline)}</span>}
+        {canSchedule && <Button type="button" size="sm" variant="secondary" onClick={()=>setEditingDeadline(true)}>Edit approval deadline</Button>}
+      </div>
+      <h2 className="text-xs font-semibold subtle">Justification</h2>
+      <p className="mt-2 whitespace-pre-wrap text-sm">{record.justification}</p>
+      {record.approvalNotes && <p className="mt-4 whitespace-pre-wrap text-sm">Review notes: {record.approvalNotes}</p>}
+      {record.approvedBy && <p className="mt-3 text-xs subtle">Approved by {record.approvedBy.firstName} {record.approvedBy.lastName} · {shortDate(record.approvedAt)}</p>}
+      {record.rejectedBy && <p className="mt-3 text-xs subtle">Rejected by {record.rejectedBy.firstName} {record.rejectedBy.lastName} · {shortDate(record.rejectedAt)}</p>}
+      {record.rfqs?.map(rfq=><div key={rfq.id} className="mt-4 text-sm">{can(user,'rfqs.VIEW')
+        ? <Link className="font-semibold text-brand-600" to={`/procurement/rfqs/${rfq.id}`}>Open {rfq.rfqNumber} · {label(rfq.status)}</Link>
+        : <span>Active RFQ · {label(rfq.status)}</span>}</div>)}
+      {record.purchaseOrder && can(user,'purchasing.VIEW') && <Link className="mt-4 inline-block font-semibold text-brand-600"
+        to={`/procurement/purchase-orders/${record.purchaseOrder.id}`}>Open {record.purchaseOrder.poNumber} · {label(record.purchaseOrder.status)}</Link>}
+    </Card>
+    <ServerTable rows={record.items} pagination={{page:1,total:record.items.length,totalPages:1}} onPage={()=>{}} emptyTitle="No requested items" columns={[
+      {key:'description',label:'Requested item',render:item=><><strong>{item.description}</strong><p className="mt-1 text-xs subtle">{item.product?.sku ||
+        (record.status === 'CONVERTED' ? 'Originally requested as free text' : 'Free-text item · catalog mapping required for PO')}</p></>},
+      {key:'quantity',label:'Quantity'}, {key:'estimatedUnitCost',label:'Estimated unit cost',render:item=>peso(item.estimatedUnitCost)},
+      {key:'estimate',label:'Estimated amount',render:item=>peso(Number(item.estimatedUnitCost)*item.quantity)}, {key:'notes',label:'Notes'},
+    ]}/>
+    <Modal open={Boolean(decision)} onOpenChange={value=>!value&&!pending&&setDecision(null)} title={`${label(decision||'review')} purchase request`} description={`Confirm this action for ${record.prNumber}.`}>
+      <form onSubmit={act} className="space-y-4">
+        <Field label="Review notes" required={decision === 'reject'}><textarea aria-label="Request review notes" className="field" rows={3}
+          required={decision === 'reject'} minLength={decision === 'reject' ? 2 : undefined} maxLength={4000} value={notes} onChange={event=>setNotes(event.target.value)}/></Field>
+        {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" disabled={pending} onClick={()=>setDecision(null)}>Keep request</Button>
+          <Button type="submit" loading={pending}>Confirm {decision}</Button>
+        </div>
+      </form>
+    </Modal>
+    {converting && <ConversionDialog record={record} onClose={()=>setConverting(false)} onConverted={async result=>{
+      await refreshData();setRecord(result.request);setConverting(false);notify(`Draft ${result.purchaseOrder.poNumber} created.`)
+    }}/>}
+    {editingDeadline && <ApprovalDeadlineDialog record={record} reference={record.prNumber} path={'/purchase-requests/' + id}
+      fulfillmentDate={record.requiredDate} onClose={()=>setEditingDeadline(false)} onSaved={saved=>{
+        setRecord(current=>({ ...current, ...saved }));setEditingDeadline(false)
+      }}/>}
+  </>
 }

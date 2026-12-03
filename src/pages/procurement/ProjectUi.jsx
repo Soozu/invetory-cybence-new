@@ -127,6 +127,18 @@ export function FormDialog({ title, description, onClose, children, action, onSu
   </Modal>
 }
 
+export function ApprovalDeadlineDialog({ record, path, reference, fulfillmentDate, onClose, onSaved }) {
+  const [deadline, setDeadline] = useState(manilaInput(record.approvalDeadline))
+  const action = useProjectAction()
+  return <FormDialog title="Edit approval deadline" description={reference} action={action} onClose={onClose}
+    saveLabel="Save deadline" onSubmit={() => action.perform(
+      async () => (await apiRequest(path + '/approval-deadline', { method:'PATCH', body:{ ...version(record), approvalDeadline:dateInput(deadline) } })).data,
+      'Approval deadline saved.', onSaved,
+    )}>
+    <FormField label="Approval deadline (Manila)" type="datetime-local" value={deadline} max={manilaInput(fulfillmentDate) || undefined} onChange={setDeadline}/>
+  </FormDialog>
+}
+
 const badgeTone = {
   RECEIVED:'Assigned', UNDER_REVIEW:'Pending', SUPPLIER_SOURCING:'Assigned', COSTING:'Assigned', FOR_APPROVAL:'Pending Approval',
   READY_FOR_SUBMISSION:'Available', SUBMITTED:'Assigned', UNDER_EVALUATION:'Pending', PARTIALLY_AWARDED:'Partial',

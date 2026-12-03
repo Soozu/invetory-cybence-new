@@ -7,18 +7,30 @@ import { useInventory } from '../../context/InventoryContext.jsx'
 import { apiRequest } from '../../lib/api.js'
 import { can } from '../../lib/permissions.js'
 import {
-  ExportActions, FormDialog, FormField, Resource, Rows, Section, StateBadge, dateInput, employeeName, idOptions,
-  linkStyle, manilaDate, manilaStamp, manilaToday, money, projectClosed, projectEndpoint, splitSerials,
+  ApprovalDeadlineDialog, ExportActions, FormDialog, FormField, Resource, Rows, Section, StateBadge, dateInput, dateValue, employeeName, idOptions,
+  linkStyle, manilaDate, manilaInput, manilaStamp, manilaToday, money, projectClosed, projectEndpoint, splitSerials,
   useProjectAction, useProjectData, valueFrom, version, viewable,
 } from './ProjectUi.jsx'
 
 const placedStatuses = ['SUBMITTED','UNDER_EVALUATION','PARTIALLY_AWARDED','AWARDED']
 
-function OrderDialog({ project, rows, quote, onClose, onSaved }) {
-  const [form, setForm] = useState({ number:'', awardReference:'', poDate:manilaToday(), deliveryDeadline:'', deliveryAddress:project.client.address || '' })
-  const [units, setUnits] = useState({})
+function ResponsibleEmployee({ project, existing, value, onChange }) {
+  const team = useProjectData('/options', { warehouse:project.rfq.warehouseId })
+  const employees = team.data?.employees || []
+  const options = existing && !employees.some(row => row.id === existing.id) ? [existing,...employees] : employees
+  return <FormField label="Responsible employee" value={value} options={options.map(row => ({ value:row.id, label:employeeName(row) }))}
+    placeholder={team.pending ? 'Loading employees…' : 'Unassigned'} disabled={team.pending} onChange={onChange}/>
+}
+
+function OrderDialog({ project, rows, quote, order, onClose, onSaved }) {
+  const [form, setForm] = useState({
+    number:order?.number || '', awardReference:order?.awardReference || '', poDate:dateValue(order?.poDate) || manilaToday(),
+    deliveryDeadline:manilaInput(order?.deliveryDeadline), deliveryAddress:order?.deliveryAddress ?? project.client.address ?? '',
+    assignedToId:order ? order.assignedToId || '' : project.assignedToId || '',
+  })
+  const [units, setUnits] = useState(() => Object.fromEntries((order?.items || []).map(line => [line.quoteItemId,line.quantity])))
   const action = useProjectAction()
-  const open = rows.filter(row => row.status !== 'CANCELLED')
+  const open = rows.filter(row => row.status !== 'CANCELLED' && row.id !== order?.id)
   const lines = quote.items.map(item => {
     const recorded = open.flatMap(order => order.items).filter(line => line.quoteItemId === item.id).reduce((total,line) => total + line.quantity,0)
     return { ...item, available:item.quantity - recorded }
@@ -27,21 +39,39 @@ function OrderDialog({ project, rows, quote, onClose, onSaved }) {
     number:'Customer PO number', awardReference:'Award reference', poDate:'PO date',
     deliveryDeadline:'Delivery deadline (Manila)', deliveryAddress:'Delivery location',
   }
-  return <FormDialog title="Record customer purchase order" description={'Accepted quotation ' + quote.number}
-    onClose={onClose} action={action} saveLabel="Record customer PO" disabled={!Object.values(units).some(value => Number(value) > 0)}
-    onSubmit={() => action.perform(() => valueFrom(projectEndpoint(project.id) + '/orders', { method:'POST', body:{
-      ...form, quotationId:quote.id, deliveryDeadline:dateInput(form.deliveryDeadline),
+  const path = projectEndpoint(project.id) + '/orders' + (order ? '/' + order.id : '')
+  return <FormDialog title={order ? 'Edit draft customer PO' : 'Record customer purchase order'} description={'Accepted quotation ' + quote.number}
+    onClose={onClose} action={action} saveLabel={order ? 'Save draft' : 'Record customer PO'} disabled={!Object.values(units).some(value => Number(value) > 0)}
+    onSubmit={() => action.perform(() => valueFrom(path, { method:order ? 'PUT' : 'POST', body:{
+      ...form, ...(order && version(order)), quotationId:quote.id, deliveryDeadline:dateInput(form.deliveryDeadline), assignedToId:form.assignedToId || null,
       items:Object.entries(units).filter(([,quantity]) => Number(quantity) > 0).map(([quoteItemId,quantity]) => ({ quoteItemId, quantity:Number(quantity) })),
-    } }), 'Customer purchase order recorded.', onSaved)}>
-    <div className="grid gap-3 sm:grid-cols-2">{Object.entries(input).map(([key,title]) => <FormField
-      key={key} label={title} required type={key === 'poDate' ? 'date' : key === 'deliveryDeadline' ? 'datetime-local' : 'text'}
-      multiline={key === 'deliveryAddress'} className={key === 'deliveryAddress' ? 'sm:col-span-2' : ''} value={form[key]}
-      onChange={value => setForm(current => ({ ...current, [key]:value }))}/>)}</div>
+    } }), order ? 'Draft customer PO saved.' : 'Customer purchase order recorded.', onSaved)}>
+    <div className="grid gap-3 sm:grid-cols-2">
+      {Object.entries(input).map(([key,title]) => <FormField
+        key={key} label={title} required type={key === 'poDate' ? 'date' : key === 'deliveryDeadline' ? 'datetime-local' : 'text'}
+        multiline={key === 'deliveryAddress'} className={key === 'deliveryAddress' ? 'sm:col-span-2' : ''} value={form[key]}
+        onChange={value => setForm(current => ({ ...current, [key]:value }))}/>)}
+      <ResponsibleEmployee project={project} existing={order ? order.assignedTo : project.assignedTo} value={form.assignedToId}
+        onChange={assignedToId => setForm(current => ({ ...current, assignedToId }))}/>
+    </div>
     {lines.map(item => <div key={item.id} className="flex flex-wrap items-end justify-between gap-3 rounded-lg border divider p-3">
       <div><p className="text-sm font-semibold">{item.description}</p><p className="text-xs subtle">{item.available} units still available to award</p></div>
       <FormField label="Awarded quantity" type="number" min="0" max={item.available} disabled={item.available <= 0}
         value={units[item.id]} onChange={value => setUnits(current => ({ ...current, [item.id]:value }))}/>
     </div>)}
+  </FormDialog>
+}
+
+function AssignmentDialog({ project, order, onClose, onSaved }) {
+  const [assignedToId, setAssignee] = useState(order.assignedToId || '')
+  const action = useProjectAction()
+  return <FormDialog title="Assign responsible employee" description={'Customer PO ' + order.number} onClose={onClose}
+    action={action} saveLabel="Save assignment" onSubmit={() => action.perform(
+      () => valueFrom(projectEndpoint(project.id) + '/orders/' + order.id + '/assignee', {
+        method:'PATCH', body:{ ...version(order), assignedToId:assignedToId || null },
+      }), 'Responsible employee saved.', onSaved,
+    )}>
+    <ResponsibleEmployee project={project} existing={order.assignedTo} value={assignedToId} onChange={setAssignee}/>
   </FormDialog>
 }
 
@@ -63,14 +93,16 @@ export function ProjectCustomerOrders({ project, revision, refresh }) {
   const { user, refreshData } = useInventory()
   const orders = useProjectData(path + '/orders', {}, revision)
   const quotes = useProjectData(path + '/quotations', {}, revision)
-  const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const [assigning, setAssigning] = useState(null)
   const [decision, setDecision] = useState(null)
   const [billing, setBilling] = useState(null)
   const action = useProjectAction()
   const accepted = quotes.data?.find(row => row.status === 'ACCEPTED')
+  const canEdit = viewable(user,'EDIT') && !projectClosed(project.status)
   return <Resource state={orders}>{rows => <>
-    <Section title="Customer purchase orders" action={placedStatuses.includes(project.status) && viewable(user,'EDIT') && <Button icon={Plus} type="button"
-      disabled={!accepted} onClick={() => setCreating(true)}>Record customer PO</Button>}>
+    <Section title="Customer purchase orders" action={placedStatuses.includes(project.status) && canEdit && <Button icon={Plus} type="button"
+      disabled={!accepted} onClick={() => setEditing({})}>Record customer PO</Button>}>
       {!rows.length && <p className="text-sm subtle">Record an accepted quotation before adding a customer award.</p>}
       <div className="space-y-3">{rows.map(order => {
         const count = order.items.reduce((sum,item) => sum + item.quantity,0)
@@ -84,6 +116,7 @@ export function ProjectCustomerOrders({ project, revision, refresh }) {
             <InfoGrid items={[
               ['Award reference',order.awardReference], ['PO date',manilaDate(order.poDate)], ['Delivery deadline',manilaStamp(order.deliveryDeadline)],
               ['Delivery location',order.deliveryAddress], ['Approval',order.approvedBy && employeeName(order.approvedBy)],
+              ['Responsible employee',employeeName(order.assignedTo)],
               ...(viewable(user,'ACCOUNTING') ? [
                 ['Billing statement',order.billingDocumentId ? <Link className={linkStyle} to={'/documents/' + order.billingDocumentId}>{order.billingReference}</Link> : order.billingReference],
                 ['Paid',money(order.paidAmount)], ['Outstanding',money(order.outstanding)],
@@ -95,6 +128,9 @@ export function ProjectCustomerOrders({ project, revision, refresh }) {
               { key:'total', label:'Award amount', render:item => money(item.total) },
             ]}/>
             <div className="flex flex-wrap gap-2">
+              {canEdit && order.status === 'DRAFT' && <Button type="button" size="sm" variant="secondary" disabled={!accepted}
+                onClick={() => setEditing({ order })}>Edit draft</Button>}
+              {canEdit && order.status === 'APPROVED' && <Button type="button" size="sm" variant="secondary" onClick={() => setAssigning(order)}>Assign employee</Button>}
               {viewable(user,'APPROVE_ORDER') && !projectClosed(project.status) && ['DRAFT','APPROVED'].includes(order.status) && <>
                 {order.status === 'DRAFT' && <Button type="button" size="sm" onClick={() => setDecision({ order,command:'approve',title:'Verify and approve PO' })}>Verify and approve PO</Button>}
                 {order.status === 'APPROVED' && <Button type="button" size="sm" disabled={count !== delivered} onClick={() => setDecision({ order,command:'complete',title:'Complete client PO' })}>Complete client PO</Button>}
@@ -108,7 +144,10 @@ export function ProjectCustomerOrders({ project, revision, refresh }) {
         </details>
       })}</div>
     </Section>
-    {creating && accepted && <OrderDialog project={project} rows={rows} quote={accepted} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); refresh() }}/>}
+    {editing && accepted && <OrderDialog project={project} rows={rows} quote={accepted} order={editing.order}
+      onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh() }}/>}
+    {assigning && <AssignmentDialog project={project} order={assigning} onClose={() => setAssigning(null)}
+      onSaved={() => { setAssigning(null); refresh() }}/>}
     {decision && <FormDialog title={decision.title} description={decision.command === 'cancel'
       ? 'Any unissued reservations and open delivery schedules for this order will be cancelled.' : 'Customer PO ' + decision.order.number}
       onClose={() => setDecision(null)} action={action} saveLabel={decision.title} onSubmit={() => action.perform(
@@ -142,15 +181,19 @@ function ShortageDialog({ rows, onClose, submit }) {
   const [selected, setSelected] = useState(() => rows.filter(row => row.shortage).map(row => row.orderItemId))
   const [reason, setReason] = useState('Purchase stock for the uncovered client order quantities.')
   const [due, setDue] = useState('')
+  const [approval, setApproval] = useState('')
   const action = useProjectAction()
   return <FormDialog title="Create shortage purchase requests" description="Each selected supplier receives its own internal request for approval."
     onClose={onClose} action={action} saveLabel="Create purchase requests" disabled={!selected.length}
-    onSubmit={() => submit(action, { orderItemIds:selected, justification:reason, requiredDate:dateInput(due) })}>
+    onSubmit={() => submit(action, { orderItemIds:selected, justification:reason, requiredDate:dateInput(due), approvalDeadline:dateInput(approval) })}>
     {rows.filter(row => row.shortage).map(row => <label className="flex items-center gap-2 rounded-lg border divider p-3 text-sm" key={row.orderItemId}>
       <input type="checkbox" checked={selected.includes(row.orderItemId)} onChange={event => setSelected(current => event.target.checked
         ? [...current,row.orderItemId] : current.filter(id => id !== row.orderItemId))}/>{row.description} · {row.shortage} units short
     </label>)}
-    <FormField label="Required date (Manila)" type="datetime-local" value={due} onChange={setDue}/>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <FormField label="Required date (Manila)" type="datetime-local" value={due} onChange={setDue}/>
+      <FormField label="Purchase request approval deadline (Manila)" type="datetime-local" value={approval} max={due || undefined} onChange={setApproval}/>
+    </div>
     <FormField label="Justification" multiline value={reason} onChange={setReason} required minLength={5} maxLength={4000}/>
   </FormDialog>
 }
@@ -211,13 +254,14 @@ export function ProjectInventory({ project, revision, refresh }) {
 function RequestDialog({ selection, onClose, onSaved }) {
   const { row, command, title } = selection
   const [notes, setNotes] = useState('')
-  const [fields, setFields] = useState({ expectedDelivery:'', tax:'0', shipping:'0', paymentTerms:'', warrantyRequirements:'' })
+  const [fields, setFields] = useState({ expectedDelivery:'', approvalDeadline:'', tax:'0', shipping:'0', paymentTerms:'', warrantyRequirements:'' })
   const [costs, setCosts] = useState(() => Object.fromEntries(row.items.map(item => [item.id,item.estimatedUnitCost ?? ''])))
   const action = useProjectAction()
   const convert = command === 'convert'
   async function save() {
     const body = { ...version(row), notes }
     if (convert) Object.assign(body, fields, { expectedDelivery:dateInput(fields.expectedDelivery), supplierId:row.preferredSupplier.id,
+      approvalDeadline:dateInput(fields.approvalDeadline),
       tax:Number(fields.tax), shipping:Number(fields.shipping),
       items:row.items.map(item => ({ purchaseRequestItemId:item.id, productId:item.productId, unitCost:Number(costs[item.id]) })) })
     await action.perform(() => apiRequest('/purchase-requests/' + row.id + '/' + command, { method:'POST', body }), 'Purchase request updated.', onSaved)
@@ -225,8 +269,10 @@ function RequestDialog({ selection, onClose, onSaved }) {
   return <FormDialog title={title} description={row.prNumber + (convert ? ' · ' + row.preferredSupplier.companyName : '')}
     onClose={onClose} action={action} saveLabel={title} onSubmit={save}>
     {convert && <div className="grid gap-3 sm:grid-cols-2">
-      {[['expectedDelivery','Expected arrival (Manila)'],['tax','Tax (PHP)'],['shipping','Shipping (PHP)'],['paymentTerms','Payment terms'],['warrantyRequirements','Warranty requirements']]
-        .map(([key,title]) => <FormField key={key} label={title} type={key === 'expectedDelivery' ? 'datetime-local' : ['tax','shipping'].includes(key) ? 'number' : 'text'}
+      {[['expectedDelivery','Expected arrival (Manila)'],['approvalDeadline','Supplier PO approval deadline (Manila)'],
+        ['tax','Tax (PHP)'],['shipping','Shipping (PHP)'],['paymentTerms','Payment terms'],['warrantyRequirements','Warranty requirements']]
+        .map(([key,title]) => <FormField key={key} label={title} type={['expectedDelivery','approvalDeadline'].includes(key) ? 'datetime-local' : ['tax','shipping'].includes(key) ? 'number' : 'text'}
+          max={key === 'approvalDeadline' ? fields.expectedDelivery || undefined : undefined}
           min={['tax','shipping'].includes(key) ? '0' : undefined} step={['tax','shipping'].includes(key) ? '0.01' : undefined}
           value={fields[key]} onChange={value => setFields(current => ({ ...current, [key]:value }))}/>)}
       {row.items.map(item => <FormField label={item.description + ' confirmed unit cost (PHP)'} type="number" min="0" step="0.01" required
@@ -292,12 +338,14 @@ function SupplierOrder({ path, row, revision, refresh }) {
   const { user, refreshData } = useInventory()
   const [confirm, setConfirm] = useState(null)
   const [receiving, setReceiving] = useState(false)
+  const [editingDeadline, setEditingDeadline] = useState(false)
   const action = useProjectAction()
   const endpoint = path + '/' + row.id
   const detail = useProjectData(endpoint, {}, revision)
   const done = () => { setReceiving(false); setConfirm(null); refresh(); void refreshData() }
   return <Resource state={detail}>{order => <div className="space-y-3">
     <InfoGrid items={[['Supplier',order.supplier.companyName],['Expected arrival',manilaStamp(order.expectedDelivery)],
+      ['Approval deadline',manilaStamp(order.approvalDeadline)],
       ['Warehouse',order.warehouse.name],['Total',money(order.total)],['Payment terms',order.paymentTerms],['Warranty requirements',order.warrantyRequirements]]}/>
     <Rows rows={order.items} columns={[
       { key:'product', label:'Product', render:item => item.product.name },{ key:'quantity', label:'Ordered' },
@@ -305,6 +353,8 @@ function SupplierOrder({ path, row, revision, refresh }) {
       ...(viewable(user,'SUPPLIER_PRICES') ? [{ key:'unitCost', label:'Unit cost', render:item => money(item.unitCost) }] : []),
     ]}/>
     <div className="flex flex-wrap gap-2">
+      {['DRAFT','PENDING_APPROVAL'].includes(order.status) && can(user,'purchasing.EDIT') && viewable(user,'EDIT') &&
+        <Button type="button" variant="secondary" onClick={() => setEditingDeadline(true)}>Edit approval deadline</Button>}
       {order.status === 'DRAFT' && can(user,'purchasing.CREATE') && <Button type="button" onClick={() => setConfirm({ action:'submit',title:'Submit supplier PO' })}>Submit supplier PO</Button>}
       {order.status === 'PENDING_APPROVAL' && viewable(user,'APPROVE_PURCHASE') && can(user,'purchasing.APPROVE') &&
         <Button type="button" onClick={() => setConfirm({ action:'approve',title:'Approve supplier PO' })}>Approve supplier PO</Button>}
@@ -332,6 +382,9 @@ function SupplierOrder({ path, row, revision, refresh }) {
       <AttachmentPanel entityType="ProjectPurchaseReceipt" entityId={receipt.id}/>
     </details>)}
     {receiving && <ReceiveDialog path={endpoint} order={order} onClose={() => setReceiving(false)} onSaved={done}/>}
+    {editingDeadline && <ApprovalDeadlineDialog record={order} reference={order.poNumber} path={'/purchase-orders/' + order.id}
+      fulfillmentDate={order.expectedDelivery} onClose={() => setEditingDeadline(false)}
+      onSaved={() => { setEditingDeadline(false); refresh() }}/>}
     {confirm && <FormDialog title={confirm.title} description={order.poNumber} action={action} saveLabel={confirm.title} onClose={() => setConfirm(null)}
       onSubmit={() => action.perform(() => apiRequest('/purchase-orders/' + order.id + '/' + confirm.action, { method:'POST' }), 'Supplier purchase order updated.', done)}/>}
   </div>}</Resource>
@@ -343,6 +396,7 @@ export function ProjectSupplierOrders({ project, revision, refresh }) {
   const purchases = useProjectData(path, {}, revision)
   const [selection, setSelection] = useState(null)
   const [opened, setOpened] = useState(null)
+  const [deadlineRequest, setDeadlineRequest] = useState(null)
   return <Resource state={purchases}>{rows => <Section title="Purchase requests and supplier orders">
     {!rows.length && <p className="text-sm subtle">Create a shortage request from Inventory after verifying a customer PO.</p>}
     <div className="space-y-3">{rows.map(row => {
@@ -362,12 +416,20 @@ export function ProjectSupplierOrders({ project, revision, refresh }) {
             onClick={() => setOpened(opened === row.id ? null : row.id)}>{row.purchaseOrder.poNumber} · {opened === row.id ? 'Close' : 'Open'}</Button>}
         </div>
         <p className="text-xs subtle">{row.items.map(item => item.quantity + ' × ' + item.description).join(' · ')}</p>
-        <div className="flex flex-wrap gap-2">{Object.keys(actions).filter(command => permitted[command]).map(command => <Button type="button" key={command}
-          variant={['reject','cancel'].includes(command) ? 'secondary' : 'primary'} size="sm" onClick={() => setSelection({ row,command,title:actions[command] })}>{actions[command]}</Button>)}</div>
+        {row.approvalDeadline && <p className="text-xs subtle">Approval due {manilaStamp(row.approvalDeadline)}</p>}
+        <div className="flex flex-wrap gap-2">
+          {Object.keys(actions).filter(command => permitted[command]).map(command => <Button type="button" key={command}
+            variant={['reject','cancel'].includes(command) ? 'secondary' : 'primary'} size="sm" onClick={() => setSelection({ row,command,title:actions[command] })}>{actions[command]}</Button>)}
+          {['DRAFT','SUBMITTED'].includes(row.status) && can(user,'purchase_requests.EDIT') && viewable(user,'EDIT') &&
+            <Button type="button" variant="secondary" size="sm" onClick={() => setDeadlineRequest(row)}>Edit approval deadline</Button>}
+        </div>
         {row.purchaseOrder && opened === row.id && <SupplierOrder path={path} row={row.purchaseOrder} revision={revision} refresh={refresh}/>}
       </article>
     })}</div>
     {selection && <RequestDialog selection={selection} onClose={() => setSelection(null)}
       onSaved={() => { setSelection(null); refresh(); void refreshData() }}/>}
+    {deadlineRequest && <ApprovalDeadlineDialog record={deadlineRequest} reference={deadlineRequest.prNumber} path={'/purchase-requests/' + deadlineRequest.id}
+      fulfillmentDate={deadlineRequest.requiredDate} onClose={() => setDeadlineRequest(null)}
+      onSaved={() => { setDeadlineRequest(null); refresh() }}/>}
   </Section>}</Resource>
 }

@@ -6,7 +6,7 @@ import { useInventory } from '../../context/InventoryContext.jsx'
 import { downloadXlsx } from '../../lib/export.js'
 import {
   ErrorLine, ExportActions, FormDialog, FormField, Resource, Rows, Section, StateBadge, dateInput,
-  manilaDate, manilaStamp, manilaToday, money, projectClosed, projectEndpoint,
+  manilaDate, manilaStamp, manilaToday, money, projectClosed, projectEndpoint, request,
   useProjectAction, useProjectData, valueFrom, version, viewable,
 } from './ProjectUi.jsx'
 
@@ -14,24 +14,61 @@ const sourcingStatuses = ['UNDER_REVIEW','SUPPLIER_SOURCING','COSTING','AWARDED'
 const pricing = fields => Object.fromEntries(fields.map(([key]) => [key,'0']))
 const asOption = row => ({ value:row.id, label:row.companyName })
 
-function InviteDialog({ project, suppliers, invited, onClose, onSaved }) {
+function InviteDialog({ project, suppliers, invited, mail, onClose, onSaved }) {
+  const { notify } = useInventory()
   const [selected, setSelected] = useState([])
+  const [note, setNote] = useState('')
   const action = useProjectAction()
-  const options = suppliers.filter(row => !invited.some(invitation => invitation.supplierId === row.id))
-  return <FormDialog title="Record supplier pricing requests" description="Select the active suppliers asked to provide pricing for these RFQ items."
-    onClose={onClose} action={action} disabled={!selected.length} saveLabel="Record requests" onSubmit={() => action.perform(
-      () => valueFrom(projectEndpoint(project.id) + '/suppliers/invite', { method:'POST', body:{ supplierIds:selected } }),
-      'Supplier pricing requests recorded.', onSaved,
+  const options = suppliers.filter(supplier => {
+    const prior = invited.find(invitation => invitation.supplierId === supplier.id)
+    if (!mail) return !prior || (!prior.invitedAt && !prior.respondedAt && ['FAILED','CANCELLED','REVIEW_REQUIRED'].includes(prior.emailDispatch?.status))
+    return supplier.email && !prior?.respondedAt && (!prior?.emailDispatch || ['FAILED','CANCELLED'].includes(prior.emailDispatch.status))
+  })
+  return <FormDialog title={mail ? 'Email supplier pricing requests' : 'Record supplier pricing requests'}
+    description={mail ? 'Review the recipients before sending the RFQ item list and specifications.' : 'Select the suppliers you contacted for pricing.'}
+    onClose={onClose} action={action} disabled={!selected.length} saveLabel={mail ? 'Queue supplier emails' : 'Record requests'} onSubmit={() => action.perform(
+      () => request(projectEndpoint(project.id) + '/suppliers/invite', { method:'POST', body:mail
+        ? { supplierIds:selected, mode:'EMAIL', note }
+        : { supplierIds:selected },
+      }),
+      null, response => { notify(response.message); onSaved() },
     )}>
+    {mail && <InfoGrid items={[[ 'Sender', mail.sender ], [ 'Reply-to', mail.replyTo ]]} columns="sm:grid-cols-2"/>}
     <div className="grid gap-2 sm:grid-cols-2">
       {options.map(supplier => <label key={supplier.id} className="flex items-center gap-2 rounded-lg border divider p-3 text-sm">
-        <input type="checkbox" checked={selected.includes(supplier.id)} onChange={event => setSelected(current => event.target.checked ? [...current,supplier.id] : current.filter(id => id !== supplier.id))}/>{supplier.companyName}
+        <input type="checkbox" checked={selected.includes(supplier.id)} onChange={event => setSelected(current => event.target.checked ? [...current,supplier.id] : current.filter(id => id !== supplier.id))}/>
+        <span className="min-w-0 break-words">{supplier.companyName}{mail && <span className="block text-xs subtle">{supplier.email}</span>}</span>
       </label>)}
-      {!options.length && <p className="text-sm subtle">Every active supplier has already been added.</p>}
+      {!options.length && <p className="text-sm subtle">{mail ? 'No suppliers with an email address are available for this request.' : 'Every active supplier has already been added.'}</p>}
     </div>
-    <Button type="button" size="sm" variant="secondary" onClick={() => downloadXlsx(project.rfq.rfqNumber + '-sourcing.xlsx',
+    {mail && <FormField label="Instructions for suppliers" value={note} onChange={setNote} multiline maxLength={1000}/>}
+    {!mail && <Button type="button" size="sm" variant="secondary" onClick={() => downloadXlsx(project.rfq.rfqNumber + '-sourcing.xlsx',
       ['Item','Description','Specifications','Quantity','Unit'], project.rfq.items.map(item => [item.itemNumber,item.description,item.specifications,item.quantity,item.unit]))}>Download supplier RFQ items</Button>
+    }
   </FormDialog>
+}
+
+const deliveryStates = {
+  QUEUED:['Queued','Pending'], PROCESSING:['Sending','Pending'], SENT:['Sent','Available'],
+  FAILED:['Email failed','Expired'], REVIEW_REQUIRED:['Verify email status','Pending Approval'], CANCELLED:['Email cancelled','Cancelled'],
+}
+
+function SupplierInvitationStatus({ row }) {
+  const sent = row.emailDispatch
+  const [title,tone] = deliveryStates[sent?.status] || ['Request recorded','Pending']
+  return <li className="min-w-0 rounded-lg border divider px-3 py-2 text-sm">
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="font-semibold">{row.supplier.companyName}</span>
+      <Badge tone={tone}>{title}</Badge>
+      {sent && row.invitedAt && sent.status !== 'SENT' && <Badge tone="Pending">Request recorded</Badge>}
+      {row.respondedAt && <Badge tone="Available">Offer recorded</Badge>}
+    </div>
+    {sent && <p className="mt-1 break-words text-xs subtle">
+      {sent.recipient}{sent.acceptedAt && ' · ' + manilaStamp(sent.acceptedAt)}
+      {sent.status === 'FAILED' && ' · Check the supplier address and email configuration before retrying.'}
+      {sent.status === 'REVIEW_REQUIRED' && ' · Verify the email in the provider’s activity log.'}
+    </p>}
+  </li>
 }
 
 const offerLabels = { supplierReference:'Supplier quotation reference', paymentTerms:'Payment terms', notes:'Offer notes' }
@@ -97,9 +134,13 @@ export function ProjectSuppliers({ project, revision, refresh }) {
   return <Resource state={suppliers}>{data => <div className="space-y-4">
     <Section title="Supplier offers" action={editable && <div className="flex flex-wrap gap-2">
       <Button type="button" variant="secondary" onClick={() => setDialog('invite')} disabled={!choices.data}>Record pricing request</Button>
+      {data.mail && <Button type="button" variant="secondary" onClick={() => setDialog('email')} disabled={!choices.data}>Email pricing request</Button>}
       <Button type="button" icon={Plus} onClick={() => setDialog('offer')} disabled={!data.invited.length}>Record supplier offer</Button>
     </div>}>
-      <ul className="mb-4 flex flex-wrap gap-2">{data.invited.map(row => <li key={row.id}><Badge tone={row.respondedAt ? 'Available' : 'Pending'}>{row.supplier.companyName} · {row.respondedAt ? 'Offer recorded' : 'Awaiting reply'}</Badge></li>)}</ul>
+      {editable && viewable(user,'SEND_SUPPLIER_RFQ') && !data.mail && <p className="mb-3 text-xs subtle">Supplier email delivery requires a configured sender.</p>}
+      <ul className="mb-4 flex flex-wrap gap-2">{data.invited.map(row => <SupplierInvitationStatus key={row.id} row={row}/>)}</ul>
+      {data.invited.some(row => ['QUEUED','PROCESSING'].includes(row.emailDispatch?.status)) && <Button type="button" size="sm" variant="secondary"
+        className="mb-3" loading={suppliers.pending} onClick={suppliers.reload}>Refresh email status</Button>}
       <Rows emptyTitle="No supplier offers recorded" rows={data.rows} columns={[
         { key:'description', label:'RFQ item' },
         { key:'supplier', label:'Supplier and quotation', render: row => <><p className="font-semibold">{row.supplier.companyName}</p><p className="text-xs subtle">{row.supplierReference}</p></> },
@@ -127,7 +168,8 @@ export function ProjectSuppliers({ project, revision, refresh }) {
         { key:'brandOffered', label:'Brand' },{ key:'modelOffered', label:'Model' },{ key:'unitPrice', label:'Unit cost', render: row => money(row.unitPrice) },
       ]}/>}</Resource>}
     </Section>
-    {dialog === 'invite' && <InviteDialog project={project} suppliers={choices.data?.suppliers || []} invited={data.invited} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refresh() }}/>}
+    {['invite','email'].includes(dialog) && <InviteDialog project={project} suppliers={choices.data?.suppliers || []} invited={data.invited}
+      mail={dialog === 'email' ? data.mail : null} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refresh() }}/>}
     {dialog === 'offer' && <OfferDialog project={project} invited={data.invited} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refresh() }}/>}
   </div>}</Resource>
 }

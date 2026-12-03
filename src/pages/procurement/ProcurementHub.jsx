@@ -49,12 +49,17 @@ function DashboardMetrics({ data }) {
 }
 
 function DeadlineQueue({ rows }) {
-  if (!rows.length) return <EmptyState icon={CalendarDays} title="No upcoming deadlines" description="Open RFQ and delivery dates will appear here."/>
+  if (!rows.length) return <EmptyState icon={CalendarDays} title="No upcoming deadlines" description="Open RFQ, approval and delivery deadlines will appear here."/>
   return <ul className="divide-y divide-[var(--border)]">
-    {rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0">
-      <div><ProjectRef row={row} id={row.projectId}>{row.label}</ProjectRef><p className="mt-0.5 text-xs subtle">{row.client} · {row.reference}</p></div>
-      <div className="text-right text-xs"><p>{manilaStamp(row.date)}</p><p className={'mt-1 ' + (row.overdue ? 'text-rose-600' : 'subtle')}>{row.overdue ? 'Overdue' : row.days ? 'In ' + row.days + ' days' : 'Today'}</p></div>
-    </li>)}
+    {rows.map(row => {
+      const documentPath = row.referenceType === 'PurchaseRequest' ? 'purchase-requests' : 'purchase-orders'
+      return <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0">
+        <div>{row.projectId ? <>
+          <ProjectRef row={row} id={row.projectId}>{row.label}</ProjectRef><p className="mt-0.5 text-xs subtle">{row.client} · {row.reference}</p>
+        </> : <Link className={linkStyle} to={'/procurement/' + documentPath + '/' + row.referenceId}>{row.label}</Link>}</div>
+        <div className="text-right text-xs"><p>{manilaStamp(row.date)}</p><p className={'mt-1 ' + (row.overdue ? 'text-rose-600' : 'subtle')}>{row.overdue ? 'Overdue' : row.days ? 'In ' + row.days + ' days' : 'Today'}</p></div>
+      </li>
+    })}
   </ul>
 }
 
