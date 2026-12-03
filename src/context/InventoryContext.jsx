@@ -172,9 +172,10 @@ export function InventoryProvider({ children }) {
     const order = data.orders.find(item => item.id === orderId)
     const items = order.lines.filter(line => Number(quantities[line.productId]) > 0).map(line => ({
       purchaseOrderItemId: line.id, quantity: Number(quantities[line.productId]),
+      expectedReceivedQuantity: line.received,
       serialNumbers: (serialInputs[line.productId] || '').split(/[\n,]+/).map(value => value.trim()).filter(Boolean)
     }))
-    return ordersApi.receivePurchaseOrder(orderId, { items })
+    return ordersApi.receivePurchaseOrder(orderId, { items, requestKey: crypto.randomUUID() })
   }, 'Purchase order received.')
   const setSerialStatus = (id, status) => run(() => apiRequest(`/serial-numbers/${id}/status`, {
     method: 'PATCH', body: { status: enumValue(status) }

@@ -12,6 +12,9 @@ export function routePermission(path) {
   if (path.startsWith('/imports')) return 'imports.VIEW'
   if (path.startsWith('/attachments')) return 'attachments.VIEW'
   if (path.startsWith('/assets/warranty-claims')) return 'warranty_claims.VIEW'
+  if (path === '/procurement/projects/new') return { all:['procurement_projects.VIEW','procurement_projects.CREATE'] }
+  if (/^\/procurement\/projects\/[^/]+\/edit$/.test(path)) return { all:['procurement_projects.VIEW','procurement_projects.EDIT'] }
+  if (/^\/procurement\/(overview|projects|calendar|clients|reports)(\/|$)/.test(path)) return 'procurement_projects.VIEW'
   if (path.startsWith('/procurement/reorder')) return { all: ['inventory.VIEW', 'purchasing.VIEW', 'purchase_requests.VIEW', 'suppliers.VIEW'] }
   if (path.startsWith('/procurement/supplier-performance')) return { all: ['purchasing.VIEW', 'suppliers.VIEW', 'supplier_returns.VIEW'] }
   if (path === '/' || path.startsWith('/dashboard')) return 'dashboard.VIEW'

@@ -40,3 +40,15 @@ button:disabled { cursor:not-allowed; opacity:.55; }
 @keyframes modalIn { from{opacity:0;transform:translate(-50%,-48%) scale(.98)} to{opacity:1;transform:translate(-50%,-50%) scale(1)} }
 @keyframes shimmer { to{background-position-x:-200%} }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important; } }
+
+@media print {
+  body:has(.procurement-report) * { visibility: hidden; }
+  body:has(.procurement-report) .procurement-report,
+  body:has(.procurement-report) .procurement-report * { visibility: visible; }
+  .procurement-report { position: absolute; inset: 0; color: #111; }
+  .procurement-report .panel { box-shadow: none; overflow: visible; }
+  .procurement-report .overflow-x-auto { overflow: visible; }
+  .procurement-report thead { display: table-header-group; }
+  .procurement-report tr { break-inside: avoid; }
+  .procurement-report button { display: none; }
+}

@@ -48,6 +48,14 @@ const RFQDetail=lazy(()=>import('./pages/procurement/RFQPages.jsx').then(m=>({de
 const QuotationForm=lazy(()=>import('./pages/procurement/QuotationPages.jsx').then(m=>({default:m.QuotationForm})))
 const QuotationDetail=lazy(()=>import('./pages/procurement/QuotationPages.jsx').then(m=>({default:m.QuotationDetail})))
 const QuotationComparison=lazy(()=>import('./pages/procurement/QuotationComparison.jsx'))
+const ProcurementOverview=lazy(()=>import('./pages/procurement/ProcurementHub.jsx').then(module=>({default:module.ProcurementOverview})))
+const ProcurementProjects=lazy(()=>import('./pages/procurement/ProcurementHub.jsx').then(module=>({default:module.ProcurementProjects})))
+const ProcurementCalendar=lazy(()=>import('./pages/procurement/ProcurementHub.jsx').then(module=>({default:module.ProcurementCalendar})))
+const ProcurementReports=lazy(()=>import('./pages/procurement/ProcurementHub.jsx').then(module=>({default:module.ProcurementReports})))
+const ProcurementClients=lazy(()=>import('./pages/procurement/ProcurementHub.jsx').then(module=>({default:module.ProcurementClients})))
+const ProcurementClientDetail=lazy(()=>import('./pages/procurement/ProcurementHub.jsx').then(module=>({default:module.ProcurementClientDetail})))
+const ProjectRfqForm=lazy(()=>import('./pages/procurement/ProjectRfqForm.jsx'))
+const ProjectDetail=lazy(()=>import('./pages/procurement/ProjectDetail.jsx'))
 const Assets=lazy(()=>import('./pages/assets/AssetPages.jsx').then(m=>({default:m.Assets})))
 const AssignedEquipment=lazy(()=>import('./pages/assets/AssetPages.jsx').then(m=>({default:m.AssignedEquipment})))
 const WarrantyTracking=lazy(()=>import('./pages/assets/AssetPages.jsx').then(m=>({default:m.WarrantyTracking})))
@@ -110,6 +118,15 @@ export default function App() { return <Routes><Route path="/login" element={<Lo
   <Route path="/monitoring/out-of-stock" element={<LowStock outOnly/>}/>
   <Route path="/monitoring/stock-movement" element={<StockMovement/>}/>
   <Route path="/monitoring/expiring-warranty" element={<WarrantyTracking expiringOnly/>}/>
+  <Route path="/procurement/overview" element={<ProcurementOverview/>}/>
+  <Route path="/procurement/projects" element={<ProcurementProjects/>}/>
+  <Route path="/procurement/projects/new" element={<ProjectRfqForm/>}/>
+  <Route path="/procurement/projects/:id" element={<ProjectDetail/>}/>
+  <Route path="/procurement/projects/:id/edit" element={<ProjectRfqForm/>}/>
+  <Route path="/procurement/calendar" element={<ProcurementCalendar/>}/>
+  <Route path="/procurement/clients" element={<ProcurementClients/>}/>
+  <Route path="/procurement/clients/:clientId" element={<ProcurementClientDetail/>}/>
+  <Route path="/procurement/reports" element={<ProcurementReports/>}/>
   <Route path="/procurement/supplier-returns" element={<SupplierReturns/>}/>
   <Route path="/procurement/supplier-returns/new" element={<SupplierReturnForm/>}/>
   <Route path="/procurement/supplier-returns/:id/edit" element={<SupplierReturnForm/>}/>
