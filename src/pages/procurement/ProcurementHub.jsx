@@ -276,7 +276,7 @@ export function ProcurementClients() {
   const [adding, setAdding] = useState(false)
   const clients = useProjectData('/clients', filters)
   return <>
-    <PageHeader title="Procuring entities" subtitle="Search the shared Cybence client directory and open client procurement history."
+    <PageHeader title="Procuring entities" subtitle="Search the shared client directory and open client procurement history."
       actions={viewable(user, 'CLIENTS') && <Button type="button" icon={Plus} onClick={() => setAdding(true)}>Add client</Button>}/>
     <div className="mb-4 max-w-lg"><SearchInput value={filters.search} onChange={search => setFilters({ search, page:1 })} placeholder="Search client, school, division or address"/></div>
     <Resource state={clients}>{(rows, response) => <ServerTable rows={rows} columns={[

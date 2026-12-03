@@ -184,7 +184,7 @@ export function ExportActions({ path, reference, includeWord = true }) {
       if (preview && !popup) throw Error('Allow pop-ups to open the A4 print preview.')
       if (format === 'excel') {
         const layout = await valueFrom(path + '/excel')
-        downloadXlsx(reference + '.xlsx', ['Cybence IT Solutions', layout.title, layout.reference], [
+        downloadXlsx(reference + '.xlsx', [layout.companyName, layout.title, layout.reference].filter(Boolean), [
           [layout.recipient], [layout.address], ...layout.details, [], layout.excelColumns || layout.columns,
           ...(layout.excelRows || layout.rows), [], ...layout.totals, ...layout.terms,
         ])
