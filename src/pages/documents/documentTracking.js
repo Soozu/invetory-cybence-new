@@ -6,6 +6,7 @@ export const DELIVERY = 'DELIVERY_RECEIPT'
 export const BILLING = 'BILLING_STATEMENT'
 export const QUOTE = 'SALES_QUOTE'
 export const labels = { [DELIVERY]: 'Delivery receipt', [BILLING]: 'Billing statement', [QUOTE]: 'Quote' }
+export const documentList = type => type === QUOTE ? '/documents/quotes' : '/documents'
 export const maxItems = 100
 export const documentNumberPattern = String.raw`[A-Za-z0-9][A-Za-z0-9._\/\-]{0,19}`
 export function amount(cents, currency = 'PHP') {
@@ -65,7 +66,8 @@ export async function getExport(record, format) {
     const blob = await trackingRequest(path, { responseType: 'blob', timeoutMs: 125_000 })
     const reference = [record.number, record.sourceSheet].filter(Boolean).join('-') || 'document'
     const prefix = record.type === QUOTE ? 'QUOTE' : record.type === BILLING ? 'BL' : 'DR'
-    return { blob, filename: `${prefix}-${reference.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf` }
+    const name = reference.startsWith(`${prefix}-`) ? reference : `${prefix}-${reference}`
+    return { blob, filename: `${name.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf` }
   }
   const { data } = await trackingRequest(path, { timeoutMs: 125_000 })
   const workbook = Uint8Array.from(atob(data.workbook), character => character.charCodeAt(0))

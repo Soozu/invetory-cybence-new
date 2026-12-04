@@ -76,6 +76,7 @@ const ReceiptDetail=lazy(()=>import('./pages/procurement/ReceiptDetail.jsx'))
 const Settings=lazy(()=>import('./pages/management/ManagementPages.jsx').then(m=>({default:m.Settings})))
 const Profile=lazy(()=>import('./pages/management/Profile.jsx'))
 const Documents=lazy(()=>import('./pages/documents/DocumentLists.jsx').then(m=>({default:m.Documents})))
+const DocumentQuotes=lazy(()=>import('./pages/documents/DocumentLists.jsx').then(m=>({default:m.DocumentQuotes})))
 const DocumentClients=lazy(()=>import('./pages/documents/DocumentLists.jsx').then(m=>({default:m.DocumentClients})))
 const DocumentClient=lazy(()=>import('./pages/documents/DocumentLists.jsx').then(m=>({default:m.DocumentClient})))
 const DocumentDetail=lazy(()=>import('./pages/documents/DocumentDetail.jsx'))
@@ -86,6 +87,7 @@ function NotFound() { const navigate=useNavigate(); return <Card><EmptyState ico
 export default function App() { return <Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedRoute/>}><Route element={<DashboardLayout/>}>
   <Route path="/" element={<Dashboard/>}/><Route path="/attachments" element={<Attachments/>}/><Route path="/imports" element={<Imports/>}/>
   <Route path="/documents" element={<Documents/>}/>
+  <Route path="/documents/quotes" element={<DocumentQuotes/>}/>
   <Route path="/documents/clients" element={<DocumentClients/>}/>
   <Route path="/documents/clients/:clientId" element={<DocumentClient/>}/>
   <Route path="/documents/new" element={<DocumentForm/>}/>

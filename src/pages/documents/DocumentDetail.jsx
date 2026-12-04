@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowDownToLine, ArrowLeft, FileSpreadsheet, FileText } from 'lucide-react'
 import { Badge, Button, Card, LoadingSkeleton, Modal, PageHeader } from '../../components/ui.jsx'
 import { DocumentActions, DocumentError } from './DocumentActions.jsx'
-import { amount, BILLING, QUOTE, documentDate, downloadExport, getExport, itemTotal, labels, useTrackingResource } from './documentTracking.js'
+import { amount, BILLING, QUOTE, documentDate, documentList, downloadExport, getExport, itemTotal, labels, useTrackingResource } from './documentTracking.js'
 
 function ExportPreview({ preview, close }) {
   const [url, setUrl] = useState('')
@@ -61,10 +61,13 @@ export default function DocumentDetail() {
   if (resource.error) return <DocumentError message={resource.error} onRetry={resource.reload} />
   const record = resource.data.data
   const quote = record.type === QUOTE
+  const list = documentList(record.type)
   const details = record.details ?? {}
   const metadata = [
     ['Date', documentDate(record)], ['Customer ID', record.customerId],
     ['RFQ', record.rfqNumber || (quote ? '' : record.reference)],
+    ['Delivery receipt', record.sourceDelivery && <Link to={`/documents/${record.sourceDelivery.id}`} className="text-brand-600 hover:underline">{record.sourceDelivery.number || 'Open receipt'}</Link>],
+    ['Billing statement', record.billingStatement && <Link to={`/documents/${record.billingStatement.id}`} className="text-brand-600 hover:underline">{record.billingStatement.number || 'Open statement'}</Link>],
     ['Workbook', record.sourceWorkbook], ['Worksheet', record.sourceSheet],
     ...(quote ? [
       ['Currency', record.currency], ['Company signature', details.includeSignature ? 'E-sign' : 'No e-sign'],
@@ -81,15 +84,21 @@ export default function DocumentDetail() {
   }
 
   return <>
-    <Link to="/documents" className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />Documents</Link>
+    <Link to={list} className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />{quote ? 'Quotes' : 'Documents'}</Link>
     <PageHeader title={record.number ? `${labels[record.type]} ${record.number}` : labels[record.type]}
       subtitle={record.imported ? 'Record from a client workbook' : undefined}
       actions={<>
         {record.archivedAt && <Badge>Archived</Badge>}
-        <Button variant="secondary" icon={FileText} loading={pending === 'pdf'} disabled={Boolean(pending)} onClick={() => openPreview('pdf')}>Preview PDF</Button>
-        <Button variant="secondary" icon={FileSpreadsheet} loading={pending === 'excel'} disabled={Boolean(pending)} onClick={() => openPreview('excel')}>Preview Excel</Button>
-        <DocumentActions detail record={record} onChanged={resource.reload} onDeleted={() => navigate('/documents')} />
+        {record.draft ? <>
+          <Badge tone="warning">Draft</Badge>
+          <Button onClick={() => navigate(`/documents/${id}/edit`)}>Continue billing</Button>
+        </> : <>
+          <Button variant="secondary" icon={FileText} loading={pending === 'pdf'} disabled={Boolean(pending)} onClick={() => openPreview('pdf')}>Preview PDF</Button>
+          <Button variant="secondary" icon={FileSpreadsheet} loading={pending === 'excel'} disabled={Boolean(pending)} onClick={() => openPreview('excel')}>Preview Excel</Button>
+        </>}
+        <DocumentActions detail record={record} onChanged={resource.reload} onDeleted={() => navigate(list)} />
       </>} />
+    {record.draft && <p className="mb-4 text-sm subtle">Enter a unit price for every item to export this statement.</p>}
     {error && <div className="mb-4"><DocumentError message={error} /></div>}
     <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
       <Card className="px-5 py-4">

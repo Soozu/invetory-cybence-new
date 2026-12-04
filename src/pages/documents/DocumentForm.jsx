@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react'
 import { Button, Card, IconButton, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
 import { DocumentError } from './DocumentActions.jsx'
-import { amount, BILLING, DELIVERY, QUOTE, documentNumberPattern, itemTotal, labels, maxItems, trackingPath, trackingRequest, useTrackingResource } from './documentTracking.js'
+import { amount, BILLING, DELIVERY, QUOTE, documentList, documentNumberPattern, itemTotal, labels, maxItems, trackingPath, trackingRequest, useTrackingResource } from './documentTracking.js'
 
 const emptyItem = () => ({ key: crypto.randomUUID(), description: '', unit: 'pcs', quantity: '', received: '', remarks: '', unitPrice: '' })
 const today = () => {
@@ -25,16 +25,23 @@ function DocumentEditor({ record, client, initialType }) {
   const [items, setItems] = useState(() => record ? record.items.map(item => ({ ...item, key: crypto.randomUUID() })) : [emptyItem()])
   const [quoteCurrency, setQuoteCurrency] = useState(() => record?.details?.currency || 'PHP')
   const [includeSignature, setIncludeSignature] = useState(() => record?.details?.includeSignature === true)
+  const [requestId] = useState(() => crypto.randomUUID())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const billing = fields.type === BILLING
   const quote = fields.type === QUOTE
   const priced = billing || quote
+  const draft = billing && record?.draft
+  const missingPrices = billing && items.some(item => !item.unitPrice)
   const currency = quote && /^[A-Z]{3}$/.test(quoteCurrency) ? quoteCurrency : 'PHP'
-  const total = priced ? items.reduce((sum, item) => sum + (itemTotal(item) ?? 0n), 0n) : null
+  const total = priced && !missingPrices ? items.reduce((sum, item) => sum + (itemTotal(item) ?? 0n), 0n) : null
   const clients = useTrackingResource(trackingPath('/clients', { q: fields.clientName }))
   const options = clients.data?.data || []
-  const back = record ? `/documents/${record.id}` : client ? `/documents/clients/${client.id}` : '/documents'
+  const sameClient = value => value?.trim().toLowerCase() === fields.clientName.trim().toLowerCase()
+  const selectedClient = options.find(option => sameClient(option.name)) || (sameClient(client?.name) ? client : null)
+  const customerId = (sameClient(record?.clientName) && record.customerId) || selectedClient?.customerCode || ''
+  const back = record ? `/documents/${record.id}` : client ? `/documents/clients/${client.id}` : documentList(fields.type)
+  const backLabel = record ? 'Document' : client ? 'Client history' : quote ? 'Quotes' : 'Documents'
 
   function change(field, value) { setFields(previous => ({ ...previous, [field]: value })) }
   function changeItem(index, field, value) { setItems(previous => previous.map((item, position) => position === index ? { ...item, [field]: value } : item)) }
@@ -52,18 +59,25 @@ function DocumentEditor({ record, client, initialType }) {
       const body = {
         ...fields,
         items: items.map(({ key, ...item }) => item),
-        ...(record ? { version: record.version } : {}),
+        ...(record ? { version: record.version } : quote ? {} : { requestId }),
         ...(quote ? { details: { ...record?.details, currency: quoteCurrency, includeSignature } } : {}),
       }
       const { data } = await trackingRequest(path, { method: record ? 'PUT' : 'POST', body })
-      navigate(`/documents/${data.id}`, { replace: true })
+      const billingEdit = !record && data.billingStatement ? `/documents/${data.billingStatement.id}/edit` : null
+      navigate(billingEdit || `/documents/${data.id}`, { replace: true })
     } catch (failure) { setError(failure.message) }
     finally { setBusy(false) }
   }
 
   return <>
-    <Link to={back} className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />{record ? 'Document' : client ? 'Client history' : 'Documents'}</Link>
-    <PageHeader title={record ? `Edit ${labels[record.type].toLowerCase()}` : quote ? 'New quote' : 'New document'} />
+    <Link to={back} className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />{backLabel}</Link>
+    <PageHeader title={record ? `Edit ${labels[record.type].toLowerCase()}` : `New ${labels[fields.type].toLowerCase()}`} />
+    {(record?.sourceDelivery || draft) && <div className="mb-4 space-y-1 text-sm subtle">
+      {record?.sourceDelivery && <p>Copied from <Link className="font-semibold text-brand-600 hover:underline" to={`/documents/${record.sourceDelivery.id}`}>
+        delivery receipt {record.sourceDelivery.number}
+      </Link>.</p>}
+      {draft && <p>Add unit prices and any billing-only items. You can save your progress as a draft.</p>}
+    </div>}
     <form onSubmit={save} className="space-y-5">
       {error && <DocumentError message={error} />}
       <fieldset disabled={busy} className="space-y-5">
@@ -74,13 +88,16 @@ function DocumentEditor({ record, client, initialType }) {
               <option value={DELIVERY}>Delivery receipt</option><option value={BILLING}>Billing statement</option>
               <option value={QUOTE}>Quote</option>
             </select></Input>
-            <Input label={quote ? 'Quote number' : 'Document number'}><input className="field w-full" value={fields.number} onChange={event => change('number', event.target.value)} required maxLength={20} pattern={documentNumberPattern} /></Input>
+            {quote ? <Input label="Quote number"><input className="field w-full" value={fields.number} onChange={event => change('number', event.target.value)} required maxLength={20} pattern={documentNumberPattern} /></Input>
+              : <Input label="Document ID"><input className="field w-full" value={fields.number} readOnly placeholder="Assigned when saved" /></Input>}
             <Input label="Date"><input className="field w-full" type="date" value={fields.date} onChange={event => change('date', event.target.value)} min="1901-01-01" max="9999-12-31" required /></Input>
-            <Input label={billing ? 'RFQ number' : 'Customer ID'}><input className="field w-full" value={billing ? fields.rfqNumber : fields.customerId} onChange={event => change(billing ? 'rfqNumber' : 'customerId', event.target.value)} maxLength={billing ? 36 : 20} /></Input>
+            {quote ? <Input label="Customer ID"><input className="field w-full" value={fields.customerId} onChange={event => change('customerId', event.target.value)} maxLength={20} /></Input>
+              : <Input label="Customer ID"><input className="field w-full" value={customerId} readOnly placeholder="Assigned when saved" /></Input>}
             <Input label="Client name"><input className="field w-full" list="document-client-names" value={fields.clientName} onChange={event => chooseClient(event.target.value)} required maxLength={120} />
               <datalist id="document-client-names">{options.map(option => <option key={option.id} value={option.name} />)}</datalist>
             </Input>
-            <div className={quote ? 'lg:col-span-2' : 'lg:col-span-3'}><Input label="Client address"><input className="field w-full" value={fields.clientAddress} onChange={event => change('clientAddress', event.target.value)} maxLength={quote ? 240 : 180} /></Input></div>
+            <div className={priced ? 'lg:col-span-2' : 'lg:col-span-3'}><Input label="Client address"><input className="field w-full" value={fields.clientAddress} onChange={event => change('clientAddress', event.target.value)} maxLength={quote ? 240 : 180} /></Input></div>
+            {billing && <Input label="RFQ number"><input className="field w-full" value={fields.rfqNumber} onChange={event => change('rfqNumber', event.target.value)} maxLength={36} /></Input>}
             {quote && <Input label="Currency"><input className="field w-full" value={quoteCurrency} onChange={event => setQuoteCurrency(event.target.value.toUpperCase())} maxLength={3} pattern="[A-Z]{3}" required /></Input>}
           </div>
         </Card>
@@ -94,7 +111,7 @@ function DocumentEditor({ record, client, initialType }) {
               <td className="w-2/5 p-3"><textarea className="field min-h-[62px] w-full py-2" aria-label={`Item ${index + 1} description`} value={item.description} onChange={event => changeItem(index, 'description', event.target.value)} maxLength={1500} required /></td>
               <td className="w-20 p-3"><input className="field w-full" aria-label={`Item ${index + 1} unit`} value={item.unit} onChange={event => changeItem(index, 'unit', event.target.value)} maxLength={16} required /></td>
               <td className="w-28 p-3"><input className="field w-full" inputMode="decimal" aria-label={`Item ${index + 1} quantity`} value={item.quantity} onChange={event => changeItem(index, 'quantity', event.target.value)} maxLength={8} required /></td>
-              <td className="w-32 p-3"><input className="field w-full" inputMode="decimal" aria-label={`Item ${index + 1} ${priced ? 'unit price' : 'received'}`} value={priced ? item.unitPrice : item.received} onChange={event => changeItem(index, priced ? 'unitPrice' : 'received', event.target.value)} maxLength={priced ? 10 : 8} required={priced} /></td>
+              <td className="w-32 p-3"><input className="field w-full" inputMode="decimal" aria-label={`Item ${index + 1} ${priced ? 'unit price' : 'received'}`} value={priced ? item.unitPrice : item.received} onChange={event => changeItem(index, priced ? 'unitPrice' : 'received', event.target.value)} maxLength={priced ? 10 : 8} required={priced && !draft} /></td>
               <td className="min-w-28 p-3">{priced ? <span className="whitespace-nowrap font-semibold tabular-nums">{amount(itemTotal(item), currency)}</span> :
                 <textarea className="field min-h-[62px] w-full py-2" aria-label={`Item ${index + 1} remarks`} value={item.remarks} onChange={event => changeItem(index, 'remarks', event.target.value)} maxLength={160} />}</td>
               <td className="p-3"><IconButton type="button" icon={Trash2} label={`Remove item ${index + 1}`} disabled={items.length === 1} className="disabled:opacity-40" onClick={() => setItems(previous => previous.filter((_, position) => position !== index))} /></td>
@@ -118,7 +135,8 @@ function DocumentEditor({ record, client, initialType }) {
       </fieldset>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" type="button" onClick={() => navigate(back)} disabled={busy}>Cancel</Button>
-        <Button type="submit" icon={Save} loading={busy}>{record ? 'Save changes' : quote ? 'Save quote' : 'Save document'}</Button>
+        <Button type="submit" icon={Save} loading={busy}>{draft ? missingPrices ? 'Save draft' : 'Save billing statement' : record ? 'Save changes'
+          : quote ? 'Save quote' : billing ? 'Save billing statement' : 'Save receipt and create billing draft'}</Button>
       </div>
     </form>
   </>
@@ -135,5 +153,5 @@ export default function DocumentForm() {
   const record = id ? resource.data.data : null
   if (record?.imported) return <DocumentError message="This record comes from a historical workbook." />
   const initialType = requestedType === BILLING || requestedType === QUOTE ? requestedType : DELIVERY
-  return <DocumentEditor record={record} client={id ? null : resource.data?.data} initialType={initialType} />
+  return <DocumentEditor key={id ?? `${clientId}-${initialType}`} record={record} client={id ? null : resource.data?.data} initialType={initialType} />
 }
