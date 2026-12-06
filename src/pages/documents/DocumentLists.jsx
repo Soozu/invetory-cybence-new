@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, FileText, Plus, Search, Users } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, FileSignature, FileText, Plus, Search, Users } from 'lucide-react'
 import ServerTable from '../../components/ServerTable.jsx'
 import { Badge, Button, Card, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
 import { DocumentActions, DocumentError } from './DocumentActions.jsx'
@@ -119,6 +119,7 @@ export function Documents() {
   ]
   return <>
     <PageHeader title="Documents" actions={<>
+      <Button icon={FileSignature} onClick={() => navigate('/documents/omnibus')}>Generate Omnibus</Button>
       <Button variant="secondary" icon={FileText} onClick={() => navigate('/documents/quotes')}>Quotes</Button>
       <Button variant="secondary" icon={Users} onClick={() => navigate('/documents/clients')}>Clients</Button>
     </>} />

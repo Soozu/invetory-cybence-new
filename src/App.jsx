@@ -81,6 +81,7 @@ const DocumentClients=lazy(()=>import('./pages/documents/DocumentLists.jsx').the
 const DocumentClient=lazy(()=>import('./pages/documents/DocumentLists.jsx').then(m=>({default:m.DocumentClient})))
 const DocumentDetail=lazy(()=>import('./pages/documents/DocumentDetail.jsx'))
 const DocumentForm=lazy(()=>import('./pages/documents/DocumentForm.jsx'))
+const GenerateOmnibus=lazy(()=>import('./pages/documents/GenerateOmnibus.jsx'))
 import { Button, Card, EmptyState } from './components/ui.jsx'
 
 function NotFound() { const navigate=useNavigate(); return <Card><EmptyState icon={SearchX} title="Page not found" description="The page you requested is not part of this inventory workspace." action={<Button icon={ArrowLeft} onClick={()=>navigate('/')}>Back to dashboard</Button>}/></Card> }
@@ -91,6 +92,7 @@ export default function App() { return <Routes><Route path="/login" element={<Lo
   <Route path="/documents/clients" element={<DocumentClients/>}/>
   <Route path="/documents/clients/:clientId" element={<DocumentClient/>}/>
   <Route path="/documents/new" element={<DocumentForm/>}/>
+  <Route path="/documents/omnibus" element={<GenerateOmnibus/>}/>
   <Route path="/documents/:id" element={<DocumentDetail/>}/>
   <Route path="/documents/:id/edit" element={<DocumentForm/>}/>
   <Route path="/profile/sessions" element={<Sessions/>}/>
