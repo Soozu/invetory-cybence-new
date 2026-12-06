@@ -1,6 +1,6 @@
 import GlobalSearch from '../components/GlobalSearch.jsx'
 import { RecordAttachments } from '../components/AttachmentPanel.jsx'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import { Activity, ArrowLeftRight, Bell, Blocks, Boxes, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleHelp, ClipboardList, FileClock, FileText, FolderTree, HardDrive, LayoutDashboard, Menu, Moon, Package, PackageCheck, PackageMinus, Plus, Search, Settings, ShieldCheck, Sun, Tags, Truck, Users, Warehouse, Wrench, X } from 'lucide-react'
@@ -15,7 +15,7 @@ export const navigation = [
   {label:'Document Tracking',items:[{label:'Documents',path:'/documents',icon:FileText},{label:'Clients',path:'/documents/clients',icon:Users}]},
   {label:'Procurement Management',items:[
     {label:'Procurement Overview',path:'/procurement/overview',icon:LayoutDashboard},
-    {label:'Client RFQs',path:'/procurement/projects',icon:ClipboardList},
+    {label:'Client Projects',path:'/procurement/projects',icon:ClipboardList},
     {label:'Procurement Calendar',path:'/procurement/calendar',icon:FileClock},
     {label:'Procuring Entities',path:'/procurement/clients',icon:Users},
     {label:'Procurement Reports',path:'/procurement/reports',icon:ChartNoAxesCombined},
@@ -45,11 +45,201 @@ function Logo({ collapsed = false }) {
   </Link>
 }
 
-function Sidebar({collapsed,onToggle,mobileOpen,onMobileClose}) { const compact=collapsed&&!mobileOpen; const location=useLocation(); const {user}=useInventory(); const permittedNavigation=navigation.map(group=>({...group,items:group.items.filter(item=>{const permission=routePermission(item.path);return !permission||can(user,permission)})})).filter(group=>group.items.length); const activeItem=currentNavigationItem(location.pathname,permittedNavigation); useEffect(()=>onMobileClose(),[location.pathname]); return <><div className={`fixed inset-0 z-40 bg-slate-950/45 transition lg:hidden ${mobileOpen?'visible opacity-100':'invisible opacity-0'}`} onClick={onMobileClose}/><aside className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-all duration-200 lg:z-30 ${mobileOpen?'translate-x-0':'-translate-x-full lg:translate-x-0'} ${compact?'w-[72px]':'w-[254px]'}`}><div className={`flex h-[74px] items-center border-b divider ${compact?'justify-center px-3':'justify-between px-5'}`}><Logo collapsed={compact}/><div className="flex items-center"><IconButton icon={X} label="Close navigation" onClick={onMobileClose} className="lg:hidden"/>{!compact&&<IconButton icon={ChevronLeft} label="Collapse sidebar" onClick={onToggle} className="hidden lg:inline-flex"/>}</div></div><nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-3 py-5">{permittedNavigation.map(group=><div key={group.label} className="mb-5">{!compact&&<div className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[.15em] text-[var(--muted)]">{group.label}</div>}{compact&&<div className="mx-auto mb-3 mt-1 h-px w-6 bg-[var(--border)]"/>}{group.items.map(item=><Link key={item.path} to={item.path} aria-current={activeItem?.path===item.path?'page':undefined} title={compact?item.label:undefined} className={`group relative mb-0.5 flex h-9 items-center rounded-[10px] text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500 ${compact?'justify-center px-0':'gap-3 px-3'} ${activeItem?.path===item.path?'bg-brand-50 font-bold text-brand-700 dark:bg-brand-500/10 dark:text-brand-500':'text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]'}`}><item.icon size={17} strokeWidth={1.9}/>{!compact&&<span className="truncate">{item.label}</span>}</Link>)}</div>)}</nav><div className="border-t divider p-3">{compact?<IconButton icon={ChevronRight} label="Expand sidebar" onClick={onToggle} className="mx-auto"/>:<div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3"><div className="flex items-center gap-2 text-[11px] font-bold"><span className="h-2 w-2 rounded-full bg-emerald-500"/>TechStock workspace</div><div className="mt-1 text-[10px] subtle">Inventory and asset management</div></div>}</div></aside></> }
+const sidebarGroupIcons = {
+  Inventory: Boxes,
+  'Document Tracking': FileText,
+  'Procurement Management': ClipboardList,
+  Procurement: Truck,
+  'Asset Management': Blocks,
+  Monitoring: Activity,
+  Management: Users,
+  System: Settings
+}
+const hiddenProcurementLinks = new Set(['/procurement/purchase-orders', '/procurement/rfqs', '/procurement/purchase-requests'])
+
+const sidebarRow = 'sidebar-nav-row flex w-full items-center rounded-[10px] text-left text-[13px] leading-5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500'
+const sidebarTopRow = 'min-h-11 gap-3 px-3 py-2 font-semibold lg:min-h-10'
+
+function SidebarLink({ item, active, compact = false, nested = false, onClick }) {
+  const spacing = nested ? 'min-h-11 px-2.5 py-1.5 lg:min-h-9' : sidebarTopRow
+
+  return (
+    <Link
+      to={item.path}
+      aria-current={active ? 'page' : undefined}
+      aria-label={compact ? item.label : undefined}
+      title={compact ? item.label : undefined}
+      className={`${sidebarRow} ${spacing} ${compact ? 'justify-center' : ''} ${active ? 'font-semibold' : ''}`}
+      onClick={onClick}
+    >
+      {!nested && <item.icon size={17} strokeWidth={1.9} aria-hidden="true" className="shrink-0"/>}
+      {!compact && <span className="min-w-0 break-words">{item.label}</span>}
+    </Link>
+  )
+}
+
+function SidebarGroup({ group, activeItem, compact, expanded, onToggle, onLinkClick }) {
+  const panelId = useId()
+  const trigger = useRef(null)
+  const Icon = sidebarGroupIcons[group.label] ?? group.items[0].icon
+  const current = group.items.includes(activeItem)
+
+  function handleKeyDown(event) {
+    if (expanded && event.key === 'Escape') {
+      event.preventDefault()
+      onToggle()
+      trigger.current?.focus()
+    }
+  }
+
+  return (
+    <li onKeyDown={handleKeyDown}>
+      <button
+        type="button"
+        ref={trigger}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        aria-label={compact ? group.label : undefined}
+        title={compact ? group.label : undefined}
+        data-current-section={current}
+        className={`${sidebarRow} ${sidebarTopRow} ${compact ? 'justify-center' : ''}`}
+        onClick={onToggle}
+      >
+        <Icon size={17} strokeWidth={1.9} aria-hidden="true" className="shrink-0"/>
+        {!compact && (
+          <>
+            <span className="min-w-0 flex-1 break-words">{group.label}</span>
+            <ChevronRight
+              size={14}
+              aria-hidden="true"
+              className={`shrink-0 opacity-70 transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`}
+            />
+          </>
+        )}
+      </button>
+      <div id={panelId} className="sidebar-submenu" data-expanded={expanded} inert={expanded ? undefined : ''}>
+        <div className="min-h-0 overflow-hidden">
+          <ul className="ml-5 space-y-0.5 border-l border-[var(--border)] py-1 pl-4">
+            {group.items.map(item => (
+              <li key={item.path}>
+                <SidebarLink item={item} active={item === activeItem} nested onClick={onLinkClick}/>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, mobileTriggerRef }) {
+  const compact = collapsed && !mobileOpen
+  const closeDrawer = mobileOpen ? onMobileClose : undefined
+  const closeButtonRef = useRef(null)
+  const { pathname } = useLocation()
+  const { user } = useInventory()
+  const permittedNavigation = navigation.map(group => ({
+    ...group,
+    items: group.items.filter(item => {
+      const permission = routePermission(item.path)
+      return !hiddenProcurementLinks.has(item.path) && (!permission || can(user, permission))
+    })
+  })).filter(group => group.items.length)
+  const activeItem = currentNavigationItem(pathname, permittedNavigation)
+  const activeGroup = permittedNavigation.find(group => group.items.includes(activeItem))?.label
+  const [expandedGroup, setExpandedGroup] = useState(activeGroup)
+
+  useEffect(() => { setExpandedGroup(activeGroup) }, [activeGroup, pathname])
+  useEffect(() => { onMobileClose() }, [onMobileClose, pathname])
+  useEffect(() => {
+    if (!mobileOpen) return
+
+    const desktop = window.matchMedia('(min-width: 1024px)')
+    const closeOnDesktop = () => { if (desktop.matches) onMobileClose() }
+
+    closeButtonRef.current?.focus({ preventScroll: true })
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => {
+      desktop.removeEventListener('change', closeOnDesktop)
+      mobileTriggerRef.current?.focus({ preventScroll: true })
+    }
+  }, [mobileOpen, mobileTriggerRef, onMobileClose])
+
+  function toggleGroup(label) {
+    setExpandedGroup(current => !compact && current === label ? undefined : label)
+    if (compact) onToggle()
+  }
+  function handleDrawerKeyDown(event) {
+    if (mobileOpen && !event.defaultPrevented && event.key === 'Escape') onMobileClose()
+  }
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className={`fixed inset-0 z-40 bg-slate-950/45 transition lg:hidden ${mobileOpen ? 'visible opacity-100' : 'invisible opacity-0'}`}
+        onClick={onMobileClose}
+      />
+      <aside
+        id="inventory-sidebar"
+        onKeyDown={handleDrawerKeyDown}
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[var(--border)] bg-[var(--surface)] duration-200 lg:z-30 ${mobileOpen ? 'visible translate-x-0 transition-transform' : 'invisible -translate-x-full transition-[width,transform,visibility] lg:visible lg:translate-x-0'} ${compact ? 'w-[72px]' : 'w-[254px]'}`}
+      >
+        <div className={`flex h-[74px] shrink-0 items-center border-b divider ${compact ? 'justify-center px-3' : 'justify-between px-5'}`}>
+          <Logo collapsed={compact}/>
+          {!compact && (
+            <div className="flex items-center">
+              <IconButton ref={closeButtonRef} icon={X} label="Close navigation" onClick={onMobileClose} className="lg:hidden"/>
+              <IconButton icon={ChevronLeft} label="Collapse sidebar" onClick={onToggle} className="hidden lg:inline-flex"/>
+            </div>
+          )}
+        </div>
+        <nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-3 py-4">
+          <ul className="space-y-1">
+            {permittedNavigation.map(group => {
+              const [firstItem] = group.items
+              const dashboard = group.items.length === 1 && firstItem.path === '/'
+              if (dashboard) {
+                return (
+                  <li key={group.label}>
+                    <SidebarLink item={firstItem} active={firstItem === activeItem} compact={compact} onClick={closeDrawer}/>
+                  </li>
+                )
+              }
+              return (
+                <SidebarGroup
+                  key={group.label}
+                  group={group}
+                  activeItem={activeItem}
+                  compact={compact}
+                  expanded={!compact && expandedGroup === group.label}
+                  onToggle={() => toggleGroup(group.label)}
+                  onLinkClick={closeDrawer}
+                />
+              )
+            })}
+          </ul>
+        </nav>
+        {compact && (
+          <div className="shrink-0 border-t divider p-3 text-center">
+            <IconButton icon={ChevronRight} label="Expand sidebar" onClick={onToggle}/>
+          </div>
+        )}
+      </aside>
+    </>
+  )
+}
 
 
 
 function NotificationMenu() { const {notifications,markNotification}=useInventory(); const navigate=useNavigate(); const unread=notifications.filter(n=>!n.read).length; return <Dropdown.Root><Dropdown.Trigger asChild><button aria-label={`Notifications, ${unread} unread`} className="relative flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--text)]"><Bell size={18}/>{unread>0&&<span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full border-2 border-[var(--surface)] bg-rose-500"/>}</button></Dropdown.Trigger><Dropdown.Portal><Dropdown.Content align="end" sideOffset={8} className="menu-content !w-[min(92vw,390px)] !p-0"><div className="flex items-center justify-between border-b divider px-4 py-3"><div><div className="font-display text-sm font-bold">Notifications</div><div className="text-[11px] subtle">{unread} unread updates</div></div><button onClick={()=>markNotification(null)} className="text-xs font-semibold text-brand-600">Mark all read</button></div><div className="max-h-[400px] overflow-y-auto p-2">{notifications.map(n=><Dropdown.Item key={n.id} onSelect={()=>{markNotification(n.id);navigate(n.path)}} className={`menu-item !items-start !px-3 !py-3 ${n.read?'opacity-70':''}`}><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read?'bg-slate-300':n.type==='warning'?'bg-amber-500':n.type==='success'?'bg-emerald-500':'bg-brand-500'}`}/><span><span className="block text-xs font-bold">{n.title}</span><span className="mt-1 block text-xs leading-relaxed subtle">{n.message}</span><span className="mt-1.5 block text-[10px] subtle">{n.time}</span></span></Dropdown.Item>)}</div></Dropdown.Content></Dropdown.Portal></Dropdown.Root> }
 
-export default function DashboardLayout() { const [collapsed,setCollapsed]=useState(false),[mobileOpen,setMobileOpen]=useState(false),[paletteOpen,setPaletteOpen]=useState(false),[helpOpen,setHelpOpen]=useState(false); const [dark,setDark]=useState(()=>localStorage.getItem('techstock-theme')==='dark'); const location=useLocation(),navigate=useNavigate(),{toast,user,logout}=useInventory(); useEffect(()=>{document.documentElement.classList.toggle('dark',dark);localStorage.setItem('techstock-theme',dark?'dark':'light')},[dark]); useEffect(()=>{const handler=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPaletteOpen(true)}if(e.key==='Escape')setPaletteOpen(false)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[]); const item=location.pathname==='/profile/preferences'?{label:'My Preferences',path:'/profile/preferences'}:location.pathname.startsWith('/procurement/receipts/')?{label:'Purchase Receipt',path:'/procurement/receipts'}:location.pathname==='/profile'?{label:'My Profile',path:'/profile'}:location.pathname.startsWith('/serial-numbers/')?{label:'Serial Numbers',path:'/inventory/serial-numbers'}:location.pathname==='/inventory/labels'?{label:'Scan & Labels',path:'/inventory/scanner'}:currentNavigationItem(location.pathname,navigation); const group=location.pathname.startsWith('/procurement/receipts/')?{label:'Procurement'}:location.pathname.startsWith('/profile')?{label:'Account'}:navigation.find(g=>g.items.some(i=>i.path===item?.path)); return <div className="min-h-screen bg-[var(--canvas)]"><ScrollToTop/><Sidebar collapsed={collapsed} onToggle={()=>setCollapsed(v=>!v)} mobileOpen={mobileOpen} onMobileClose={()=>setMobileOpen(false)}/><div className={`min-h-screen transition-[margin] duration-200 ${collapsed?'lg:ml-[72px]':'lg:ml-[254px]'}`}><header className="sticky top-0 z-20 flex h-[74px] items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface)]/95 px-4 backdrop-blur-xl sm:px-7"><div className="flex min-w-0 items-center gap-3"><IconButton icon={Menu} label="Open navigation" onClick={()=>setMobileOpen(true)} className="lg:hidden"/><div className="hidden items-center gap-2 text-xs sm:flex"><span className="subtle">{group?.label||'Overview'}</span><ChevronRight size={13} className="subtle"/><span className="truncate font-semibold">{item?.label||'Dashboard'}</span></div><span className="truncate text-sm font-semibold sm:hidden">{item?.label||'Dashboard'}</span></div><div className="flex items-center gap-1.5 sm:gap-2.5"><button onClick={()=>setPaletteOpen(true)} className="hidden h-9 w-[min(22vw,240px)] items-center justify-between rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] px-3 text-xs subtle transition hover:border-brand-100 hover:bg-[var(--hover)] md:flex"><span className="flex items-center gap-2"><Search size={15}/>Search anything</span><kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">Ctrl K</kbd></button><IconButton icon={Search} label="Search" onClick={()=>setPaletteOpen(true)} className="md:hidden"/>{['products.CREATE','purchasing.CREATE','inventory.EDIT','suppliers.CREATE'].some(permission=>can(user,permission))&&<ActionMenu trigger={<Button size="sm" icon={Plus} aria-label="Quick add" className="!px-2.5 sm:!px-3.5"><span className="hidden sm:inline">Quick add</span><ChevronDown size={13} className="hidden sm:block"/></Button>} items={[{label:'Add product',permission:'products.CREATE',icon:Package,onSelect:()=>navigate('/products/new')},{label:'Create purchase order',permission:'purchasing.CREATE',icon:ClipboardList,onSelect:()=>navigate('/procurement/purchase-orders/new')},{label:'Adjust stock',permission:'inventory.EDIT',icon:Boxes,onSelect:()=>navigate('/inventory/stock?adjust=1')},{label:'Add supplier',permission:'suppliers.CREATE',icon:Truck,onSelect:()=>navigate('/procurement/suppliers?add=1')}].filter(item=>can(user,item.permission))} />}<NotificationMenu/><IconButton icon={CircleHelp} label="Help" className="hidden sm:inline-flex" onClick={()=>setHelpOpen(true)}/><IconButton icon={dark?Sun:Moon} label={dark?'Switch to light mode':'Switch to dark mode'} onClick={()=>setDark(v=>!v)}/><ActionMenu trigger={<button aria-label="Open profile menu" className="ml-1 flex items-center gap-2 rounded-xl p-1 hover:bg-[var(--hover)]"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white dark:bg-brand-500">{`${user?.firstName?.[0]||""}${user?.lastName?.[0]||""}`}</span><span className="hidden text-left xl:block"><span className="block text-xs font-bold">{user?.firstName} {user?.lastName}</span><span className="block text-[10px] subtle">{user?.role}</span></span><ChevronDown size={13} className="hidden subtle xl:block"/></button>} items={[{label:'My Profile',icon:Users,onSelect:()=>navigate('/profile')},{label:'Sessions',icon:ShieldCheck,onSelect:()=>navigate('/profile/sessions')},{label:'My Preferences',icon:Settings,onSelect:()=>navigate('/profile/preferences')},...(can(user,'settings.VIEW')?[{label:'Account Settings',icon:Settings,onSelect:()=>navigate('/settings')}]:[]),...(can(user,'users.VIEW')?[{label:'Activity',icon:Activity,onSelect:()=>navigate('/management/activity')}]:[]),{separator:true},{label:'Logout',icon:ArrowLeftRight,onSelect:async()=>{await logout();navigate('/login')}}]} /></div></header><main className="mx-auto max-w-[1620px] px-4 py-6 sm:px-7 sm:py-8"><div key={location.pathname} className="page-enter"><Suspense fallback={<LoadingSkeleton rows={6}/>}><Outlet/></Suspense><RecordAttachments/></div></main><footer className="mx-auto max-w-[1620px] px-4 pb-6 text-[11px] subtle sm:px-7">© 2026 TechStock Inventory <span className="mx-2">·</span> Inventory workspace</footer></div><GlobalSearch open={paletteOpen} onOpenChange={setPaletteOpen}/><Modal open={helpOpen} onOpenChange={setHelpOpen} title="Help & shortcuts" description="Find your way around TechStock Inventory."><div className="space-y-4 text-sm"><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Global search</div><p className="mt-1 text-xs subtle">Press Ctrl + K to find products, serial numbers, purchase requests, RFQs, quotations, orders, receipts, transfers, suppliers, assets and warranty claims.</p></div><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Inventory workflow</div><p className="mt-1 text-xs subtle">Create products, receive purchase orders to add stock, and use Stock Management to record adjustments.</p></div><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Warehouse transfers</div><p className="mt-1 text-xs subtle">Submit a transfer for approval, ship it from the source, then receive it at the destination.</p></div><p className="text-xs subtle">Need more help? Contact your system administrator.</p></div></Modal><Toast toast={toast}/></div> }
+export default function DashboardLayout() {
+  const [collapsed, setCollapsed] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const mobileTriggerRef = useRef(null)
+  const closeMobileNavigation = useCallback(() => setMobileOpen(false), [])
+  const [dark,setDark]=useState(()=>localStorage.getItem('techstock-theme')==='dark'); const location=useLocation(),navigate=useNavigate(),{toast,user,logout}=useInventory(); useEffect(()=>{document.documentElement.classList.toggle('dark',dark);localStorage.setItem('techstock-theme',dark?'dark':'light')},[dark]); useEffect(()=>{const handler=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPaletteOpen(true)}if(e.key==='Escape')setPaletteOpen(false)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[]); const item=location.pathname==='/profile/preferences'?{label:'My Preferences',path:'/profile/preferences'}:location.pathname.startsWith('/procurement/receipts/')?{label:'Purchase Receipt',path:'/procurement/receipts'}:location.pathname==='/profile'?{label:'My Profile',path:'/profile'}:location.pathname.startsWith('/serial-numbers/')?{label:'Serial Numbers',path:'/inventory/serial-numbers'}:location.pathname==='/inventory/labels'?{label:'Scan & Labels',path:'/inventory/scanner'}:currentNavigationItem(location.pathname,navigation); const group=location.pathname.startsWith('/procurement/receipts/')?{label:'Procurement'}:location.pathname.startsWith('/profile')?{label:'Account'}:navigation.find(g=>g.items.some(i=>i.path===item?.path)); return <div className="min-h-screen bg-[var(--canvas)]"><ScrollToTop/><Sidebar collapsed={collapsed} onToggle={()=>setCollapsed(v=>!v)} mobileOpen={mobileOpen} onMobileClose={closeMobileNavigation} mobileTriggerRef={mobileTriggerRef}/><div inert={mobileOpen ? '' : undefined} className={`min-h-screen transition-[margin] duration-200 ${collapsed?'lg:ml-[72px]':'lg:ml-[254px]'}`}><header className="sticky top-0 z-20 flex h-[74px] items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface)]/95 px-4 backdrop-blur-xl sm:px-7"><div className="flex min-w-0 items-center gap-3"><IconButton ref={mobileTriggerRef} icon={Menu} label="Open navigation" aria-controls="inventory-sidebar" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)} className="lg:hidden"/><div className="hidden items-center gap-2 text-xs sm:flex"><span className="subtle">{group?.label||'Overview'}</span><ChevronRight size={13} className="subtle"/><span className="truncate font-semibold">{item?.label||'Dashboard'}</span></div><span className="truncate text-sm font-semibold sm:hidden">{item?.label||'Dashboard'}</span></div><div className="flex items-center gap-1.5 sm:gap-2.5"><button onClick={()=>setPaletteOpen(true)} className="hidden h-9 w-[min(22vw,240px)] items-center justify-between rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] px-3 text-xs subtle transition hover:border-brand-100 hover:bg-[var(--hover)] md:flex"><span className="flex items-center gap-2"><Search size={15}/>Search anything</span><kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">Ctrl K</kbd></button><IconButton icon={Search} label="Search" onClick={()=>setPaletteOpen(true)} className="md:hidden"/>{['products.CREATE','inventory.EDIT','suppliers.CREATE'].some(permission=>can(user,permission))&&<ActionMenu trigger={<Button size="sm" icon={Plus} aria-label="Quick add" className="!px-2.5 sm:!px-3.5"><span className="hidden sm:inline">Quick add</span><ChevronDown size={13} className="hidden sm:block"/></Button>} items={[{label:'Add product',permission:'products.CREATE',icon:Package,onSelect:()=>navigate('/products/new')},{label:'Adjust stock',permission:'inventory.EDIT',icon:Boxes,onSelect:()=>navigate('/inventory/stock?adjust=1')},{label:'Add supplier',permission:'suppliers.CREATE',icon:Truck,onSelect:()=>navigate('/procurement/suppliers?add=1')}].filter(item=>can(user,item.permission))} />}<NotificationMenu/><IconButton icon={CircleHelp} label="Help" className="hidden sm:inline-flex" onClick={()=>setHelpOpen(true)}/><IconButton icon={dark?Sun:Moon} label={dark?'Switch to light mode':'Switch to dark mode'} onClick={()=>setDark(v=>!v)}/><ActionMenu trigger={<button aria-label="Open profile menu" className="ml-1 flex items-center gap-2 rounded-xl p-1 hover:bg-[var(--hover)]"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white dark:bg-brand-500">{`${user?.firstName?.[0]||""}${user?.lastName?.[0]||""}`}</span><span className="hidden text-left xl:block"><span className="block text-xs font-bold">{user?.firstName} {user?.lastName}</span><span className="block text-[10px] subtle">{user?.role}</span></span><ChevronDown size={13} className="hidden subtle xl:block"/></button>} items={[{label:'My Profile',icon:Users,onSelect:()=>navigate('/profile')},{label:'Sessions',icon:ShieldCheck,onSelect:()=>navigate('/profile/sessions')},{label:'My Preferences',icon:Settings,onSelect:()=>navigate('/profile/preferences')},...(can(user,'settings.VIEW')?[{label:'Account Settings',icon:Settings,onSelect:()=>navigate('/settings')}]:[]),...(can(user,'users.VIEW')?[{label:'Activity',icon:Activity,onSelect:()=>navigate('/management/activity')}]:[]),{separator:true},{label:'Logout',icon:ArrowLeftRight,onSelect:async()=>{await logout();navigate('/login')}}]} /></div></header><main className="mx-auto max-w-[1620px] px-4 py-6 sm:px-7 sm:py-8"><div key={location.pathname} className="page-enter"><Suspense fallback={<LoadingSkeleton rows={6}/>}><Outlet/></Suspense><RecordAttachments/></div></main><footer className="mx-auto max-w-[1620px] px-4 pb-6 text-[11px] subtle sm:px-7">© 2026 TechStock Inventory <span className="mx-2">·</span> Inventory workspace</footer></div><GlobalSearch open={paletteOpen} onOpenChange={setPaletteOpen}/><Modal open={helpOpen} onOpenChange={setHelpOpen} title="Help & shortcuts" description="Find your way around TechStock Inventory."><div className="space-y-4 text-sm"><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Global search</div><p className="mt-1 text-xs subtle">Press Ctrl + K to find products, serial numbers, purchase requests, RFQs, quotations, orders, receipts, transfers, suppliers, assets and warranty claims.</p></div><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Inventory workflow</div><p className="mt-1 text-xs subtle">Create products, receive purchase orders to add stock, and use Stock Management to record adjustments.</p></div><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Warehouse transfers</div><p className="mt-1 text-xs subtle">Submit a transfer for approval, ship it from the source, then receive it at the destination.</p></div><p className="text-xs subtle">Need more help? Contact your system administrator.</p></div></Modal><Toast toast={toast}/></div> }
 

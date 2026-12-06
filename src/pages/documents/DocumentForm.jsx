@@ -60,7 +60,7 @@ function DocumentEditor({ record, client, initialType }) {
         ...fields,
         items: items.map(({ key, ...item }) => item),
         ...(record ? { version: record.version } : quote ? {} : { requestId }),
-        ...(quote ? { details: { ...record?.details, currency: quoteCurrency, includeSignature } } : {}),
+        details: quote ? { ...record?.details, currency: quoteCurrency, includeSignature } : { includeSignature },
       }
       const { data } = await trackingRequest(path, { method: record ? 'PUT' : 'POST', body })
       const billingEdit = !record && data.billingStatement ? `/documents/${data.billingStatement.id}/edit` : null
@@ -119,19 +119,19 @@ function DocumentEditor({ record, client, initialType }) {
           </table></div>
           {priced && <div className="flex justify-between border-t divider px-5 py-4 text-sm font-semibold"><span>{quote ? 'Quote total' : 'Total amount due'}</span><span className="tabular-nums">{amount(total, currency)}</span></div>}
         </Card>
-        {quote && <Card className="p-5">
+        <Card className="p-5">
           <fieldset className="flex flex-wrap gap-x-6 gap-y-3">
             <legend className="mb-3 font-display text-base font-bold">Company signature</legend>
             <label className="inline-flex items-center gap-2 text-sm font-medium">
-              <input className="size-4 accent-brand-600" type="radio" name="quote-signature" checked={includeSignature} onChange={() => setIncludeSignature(true)} />
+              <input className="size-4 accent-brand-600" type="radio" name="company-signature" checked={includeSignature} onChange={() => setIncludeSignature(true)} />
               E-sign
             </label>
             <label className="inline-flex items-center gap-2 text-sm font-medium">
-              <input className="size-4 accent-brand-600" type="radio" name="quote-signature" checked={!includeSignature} onChange={() => setIncludeSignature(false)} />
+              <input className="size-4 accent-brand-600" type="radio" name="company-signature" checked={!includeSignature} onChange={() => setIncludeSignature(false)} />
               No e-sign
             </label>
           </fieldset>
-        </Card>}
+        </Card>
       </fieldset>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" type="button" onClick={() => navigate(back)} disabled={busy}>Cancel</Button>

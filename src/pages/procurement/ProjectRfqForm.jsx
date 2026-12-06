@@ -5,14 +5,14 @@ import { Button, PageHeader } from '../../components/ui.jsx'
 import { useInventory } from '../../context/InventoryContext.jsx'
 import { downloadXlsx } from '../../lib/export.js'
 import {
-  ErrorLine, FormDialog, FormField, Resource, Rows, Section, dateInput, dateValue, employeeName,
-  fieldsOf, idOptions, labelsFor, linkStyle, manilaInput, manilaToday, projectEndpoint, projectLink,
+  ErrorLine, FormDialog, FormField, Resource, Rows, Section, clientChecklistLabels, dateInput, dateValue, employeeName,
+  fieldsOf, idOptions, isClientChecklistItem, labelsFor, linkStyle, manilaInput, manilaToday, projectEndpoint, projectLink,
   projectsPath, useProjectAction, useProjectData, valueFrom, version, viewable,
 } from './ProjectUi.jsx'
 
 const starterItem = itemNumber => ({ itemNumber, productId:'', categoryId:'', description:'', specifications:'', quantity:'1', unit:'unit', unitAbc:'' })
 const textFields = {
-  title:'Project title', officialReference:'Official RFQ reference', department:'Department or end user',
+  title:'Project title', officialReference:'Project reference', department:'Department or end user',
   deliveryPeriod:'Delivery period', procurementMethod:'Procurement method', contactDetails:'Contact details', requirements:'Requirements and remarks',
 }
 const cutoff = (name, value, onChange, required = false) => <FormField label={name} type="datetime-local" value={value} onChange={onChange} required={required}/>
@@ -33,7 +33,7 @@ function WorkbookDialog({ onClose, onRead }) {
     await action.perform(() => valueFrom('/rfq-items/preview', { method:'POST', body }), null, setPreview)
   }
   const kinds = ['item_number','sku','category','description','specifications','quantity','unit','unit_abc']
-  return <FormDialog title="Import RFQ items from Excel" description="Preview the first worksheet and correct any row errors before using the imported items."
+  return <FormDialog title="Import project items from Excel" description="Preview the first worksheet and correct any row errors before using the imported items."
     onClose={onClose} action={action} disabled={preview ? !preview.valid : !file}
     saveLabel={preview ? 'Replace form items' : 'Preview workbook'} onSubmit={() => preview ? onRead(preview.rows.map(row => row.item)) : load()}>
     <div className="flex flex-wrap items-end gap-3">
@@ -42,7 +42,7 @@ function WorkbookDialog({ onClose, onRead }) {
           setFile(event.target.files?.[0] || null); setPreview(null); action.clear()
         }}/>
       </label>
-      <Button type="button" variant="secondary" size="sm" onClick={() => downloadXlsx('rfq-items-template.xlsx', kinds, [])}>Excel template</Button>
+      <Button type="button" variant="secondary" size="sm" onClick={() => downloadXlsx('project-items-template.xlsx', kinds, [])}>Excel template</Button>
     </div>
     {preview && <Rows rows={preview.rows} rowKey="row" columns={[
       { key:'row', label:'Excel row' }, { key:'description', label:'Description' },
@@ -68,7 +68,7 @@ function RfqItemsEditor({ items, setItems, options }) {
     }))
   }
   return <>
-    <Section title="RFQ items" action={<div className="flex flex-wrap gap-2">
+    <Section title="Project items" action={<div className="flex flex-wrap gap-2">
       <Button type="button" variant="secondary" size="sm" icon={FileSpreadsheet} onClick={() => setImporting(true)}>Import Excel</Button>
       <Button type="button" size="sm" icon={Plus} disabled={items.length >= 100} onClick={() => setItems(current => [...current, starterItem(Math.max(0,...current.map(item => Number(item.itemNumber))) + 1)])}>Add item</Button>
     </div>}>
@@ -118,33 +118,35 @@ function MetadataForm({ record, initialOptions }) {
   const clientRows = selectedClient && !clientChoices.some(row => row.id === selectedClient.id) ? [selectedClient,...clientChoices] : clientChoices
   async function save(event) {
     event.preventDefault()
+    const otherRequirements = checklist.split('\n').map(label => label.trim()).filter(label => label && !isClientChecklistItem(label))
     const body = {
       ...fieldsOf(form, Object.keys(textFields)), clientId:form.clientId, assignedToId:form.assignedToId || null, abc:form.abc,
       minimumMargin: form.minimumMargin || '0', priority:form.priority, receivedOn:form.receivedOn, publishedOn:form.publishedOn || null,
       submissionDeadline: dateInput(form.submission), approvalDeadline: dateInput(form.approval),
       ...(record ? version(record) : { warehouseId:form.warehouseId, supplierDeadline:dateInput(form.supplierDeadline),
-        items:itemRows(items), checklist:checklist.split('\n').map(label => label.trim()).filter(Boolean).map(label => ({ label, required:true })) }),
+        items:itemRows(items), checklist:[...clientChecklistLabels, ...otherRequirements].map(label => ({ label, required:true })) }),
     }
     await action.perform(() => valueFrom(record ? projectEndpoint(record.id) : '/projects', {
       method:record ? 'PUT' : 'POST', body,
-    }), record ? 'RFQ details saved.' : 'RFQ recorded.', saved => navigate(projectLink(saved.id)))
+    }), record ? 'Project details saved.' : 'Project created.', saved => navigate(projectLink(saved.id)))
   }
   return <>
-    <Link className={linkStyle + ' mb-4 inline-block text-sm'} to={record ? projectLink(record.id) : projectsPath}>{record ? record.rfq.rfqNumber : 'Client RFQs'}</Link>
-    <PageHeader title={record ? 'Edit client RFQ' : 'Record a client RFQ'} subtitle="Enter the procuring entity, official reference and submission deadline."/>
+    <Link className={linkStyle + ' mb-4 inline-block text-sm'} to={record ? projectLink(record.id) : projectsPath}>{record ? record.officialReference : 'Client Projects'}</Link>
+    <PageHeader title={record ? 'Edit client project' : 'New client project'} subtitle="Enter the client and the items to include in your quotation."/>
     <form className="space-y-4" onSubmit={save}>
-      <Section title="RFQ details"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <Section title="Project details"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <FormField label={textFields.title} value={form.title} required maxLength={240} onChange={value => set('title',value)} className="sm:col-span-2"/>
-        <FormField label={textFields.officialReference} value={form.officialReference} required maxLength={120} onChange={value => set('officialReference',value)}/>
+        <FormField label={textFields.officialReference} value={form.officialReference} required={Boolean(record)} maxLength={120}
+          placeholder={record ? undefined : 'Assigned automatically if blank'} onChange={value => set('officialReference',value)}/>
         <FormField label="Find a client" value={search} placeholder="Search organization or school" onChange={setSearch} maxLength={120}/>
-        <FormField label="Procuring entity" value={form.clientId} options={idOptions(clientRows)} required onChange={value => { set('clientId',value); setSelectedClient(clientRows.find(row => row.id === value)) }}/>
+        <FormField label="Client" value={form.clientId} options={idOptions(clientRows)} required onChange={value => { set('clientId',value); setSelectedClient(clientRows.find(row => row.id === value)) }}/>
         <FormField label="Warehouse" value={form.warehouseId} options={idOptions(initialOptions.warehouses)} required disabled={Boolean(record)} onChange={value => set('warehouseId',value)}/>
         <FormField label="Assigned employee" value={form.assignedToId} options={(team.data?.employees || []).map(row => ({ value:row.id, label:employeeName(row) }))} placeholder="Unassigned" onChange={value => set('assignedToId',value)}/>
         <FormField label={textFields.department} value={form.department} maxLength={191} onChange={value => set('department',value)}/>
         <FormField label="Priority" value={form.priority} options={labelsFor(['LOW','NORMAL','HIGH','URGENT'])} required onChange={value => set('priority',value)}/>
-        <FormField label="Date received" type="date" value={form.receivedOn} required onChange={value => set('receivedOn',value)}/>
+        <FormField label="Project intake date" type="date" value={form.receivedOn} required onChange={value => set('receivedOn',value)}/>
         <FormField label="Publication date" type="date" value={form.publishedOn} onChange={value => set('publishedOn',value)}/>
-        {cutoff('Submission deadline (Manila)', form.submission, value => set('submission',value), true)}
+        {cutoff('Quotation due (Manila)', form.submission, value => set('submission',value), true)}
         {cutoff('Approval deadline (Manila)', form.approval, value => set('approval',value))}
         {!record && cutoff('Supplier reply deadline (Manila)', form.supplierDeadline, value => set('supplierDeadline',value))}
         <FormField label="Approved Budget for the Contract (PHP)" type="number" value={form.abc} min="0" step="0.01" required onChange={value => set('abc',value)}/>
@@ -156,12 +158,12 @@ function MetadataForm({ record, initialOptions }) {
       </Section>
       {!record && <>
         <RfqItemsEditor items={items} setItems={setItems} options={initialOptions}/>
-        <Section title="Submission checklist"><FormField label="Required actions, one per line" value={checklist} multiline onChange={setChecklist}/></Section>
+        <Section title="Additional quotation requirements"><FormField label="Other required actions, one per line" value={checklist} multiline onChange={setChecklist}/></Section>
       </>}
       <ErrorLine message={action.error}/>
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => navigate(record ? projectLink(record.id) : projectsPath)}>Cancel</Button>
-        <Button type="submit" loading={action.busy}>{record ? 'Save RFQ details' : 'Record RFQ'}</Button>
+        <Button type="submit" loading={action.busy}>{record ? 'Save project details' : 'Create project'}</Button>
       </div>
     </form>
   </>
@@ -180,8 +182,8 @@ export function EditProjectItems({ project, onClose, onSaved }) {
   const [items, setItems] = useState(project.rfq.items)
   const options = useProjectData('/options', { warehouse:project.rfq.warehouseId })
   const action = useProjectAction()
-  return <FormDialog title="Edit RFQ items" width="max-w-5xl" onClose={onClose} action={action} disabled={!options.data} saveLabel="Save items"
-    onSubmit={() => action.perform(() => valueFrom(projectEndpoint(project.id) + '/items', { method:'PUT', body:{ ...version(project), items:itemRows(items) } }), 'RFQ items saved.', onSaved)}>
+  return <FormDialog title="Edit project items" width="max-w-5xl" onClose={onClose} action={action} disabled={!options.data} saveLabel="Save items"
+    onSubmit={() => action.perform(() => valueFrom(projectEndpoint(project.id) + '/items', { method:'PUT', body:{ ...version(project), items:itemRows(items) } }), 'Project items saved.', onSaved)}>
     <Resource state={options}>{rows => <RfqItemsEditor items={items} setItems={setItems} options={rows}/>}</Resource>
   </FormDialog>
 }

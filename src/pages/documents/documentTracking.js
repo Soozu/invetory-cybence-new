@@ -6,7 +6,7 @@ export const DELIVERY = 'DELIVERY_RECEIPT'
 export const BILLING = 'BILLING_STATEMENT'
 export const QUOTE = 'SALES_QUOTE'
 export const labels = { [DELIVERY]: 'Delivery receipt', [BILLING]: 'Billing statement', [QUOTE]: 'Quote' }
-export const documentList = type => type === QUOTE ? '/documents/quotes' : '/documents'
+export const documentList = type => trackingPath('/documents', { type: type === QUOTE ? QUOTE : '' })
 export const maxItems = 100
 export const documentNumberPattern = String.raw`[A-Za-z0-9][A-Za-z0-9._\/\-]{0,19}`
 export function amount(cents, currency = 'PHP') {

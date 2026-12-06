@@ -10,6 +10,12 @@ import { pesoAmount } from '../../lib/format.js'
 import { can } from '../../lib/permissions.js'
 
 export const projectsPath = '/procurement/projects'
+export const clientChecklistLabels = ['Client approved the project', 'Client documents received in Gmail']
+export const isClientChecklistItem = label => clientChecklistLabels.some(step => step.toLowerCase() === label.toLowerCase())
+export const clientChecklistItems = rows => clientChecklistLabels.map(label => rows.find(row => row.label.toLowerCase() === label.toLowerCase()))
+export const checklistPayload = rows => rows.map(({ label, checked, required, documentCategory }) => ({
+  label, checked, required, documentCategory: documentCategory || null
+}))
 const apiRoot = '/client-procurement'
 export const projectEndpoint = id => '/projects/' + encodeURIComponent(id)
 export const projectLink = (id, tab) => projectsPath + '/' + id + (tab ? '?tab=' + tab : '')

@@ -15,6 +15,24 @@ describe('frontend API transport regressions', () => {
   })
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
+  it.each([
+    { mode: 'development', dev: true, url: 'http://localhost:5000/api/auth/refresh' },
+    { mode: 'production', dev: false, url: '/api/auth/refresh' }
+  ])('uses the $mode API default when no URL is configured', async ({ dev, url }) => {
+    vi.resetModules()
+    vi.stubEnv('VITE_API_URL', undefined)
+    vi.stubEnv('DEV', dev)
+    const { refreshSession } = await import('../src/lib/api.js')
+
+    fetchMock.mockResolvedValue(success({ accessToken: 'rotated' }))
+    await refreshSession()
+
+    expect(fetchMock).toHaveBeenCalledWith(url, expect.objectContaining({
+      method: 'POST',
+      credentials: 'include'
+    }))
+  })
+
   it('sends credentials and only the memory token, retaining zero and false query values', async () => {
     api.setAccessToken('memory-token'); fetchMock.mockResolvedValue(success({ id: 'row' }))
     await api.apiRequest('/rows', { params: { page: 0, enabled: false, empty: '', nil: null, omitted: undefined } })

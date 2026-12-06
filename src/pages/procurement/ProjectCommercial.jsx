@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { ChevronDown, Plus } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import AttachmentPanel from '../../components/AttachmentPanel.jsx'
 import { Badge, Button, InfoGrid } from '../../components/ui.jsx'
 import { useInventory } from '../../context/InventoryContext.jsx'
 import { downloadXlsx } from '../../lib/export.js'
 import SupplierEmailRequests from './SupplierEmailRequests.jsx'
 import {
-  ErrorLine, ExportActions, FormDialog, FormField, Resource, Rows, Section, StateBadge, dateInput,
-  manilaDate, manilaStamp, manilaToday, money, projectClosed, projectEndpoint,
+  ErrorLine, ExportActions, FormDialog, FormField, Resource, Rows, Section, StateBadge, clientChecklistItems, dateInput,
+  linkStyle, manilaDate, manilaStamp, manilaToday, money, projectClosed, projectEndpoint, projectLink,
   useProjectAction, useProjectData, valueFrom, version, viewable,
 } from './ProjectUi.jsx'
 
@@ -202,7 +203,7 @@ export function ProjectCosting({ project, revision, refresh }) {
 const quoteActions = {
   DRAFT:[['submit-for-approval','Send for approval','QUOTE']],
   FOR_APPROVAL:[['approve','Approve quotation','APPROVE_QUOTE'],['return-to-draft','Return to draft','APPROVE_QUOTE']],
-  APPROVED:[['record-submission','Record submission','QUOTE']],
+  APPROVED:[['record-submission','Record as sent','QUOTE']],
   SUBMITTED:[['accept','Record acceptance','APPROVE_ORDER'],['reject','Record rejection','APPROVE_ORDER']],
 }
 
@@ -214,7 +215,7 @@ function QuoteDialog({ project, latest, onClose, onSaved }) {
   const action = useProjectAction()
   const labels = { deliveryTerms:'Delivery terms', paymentTerms:'Payment terms', warranty:'Warranty terms', signatory:'Authorized signatory' }
   return <FormDialog title={latest ? 'Create quotation revision' : 'Generate customer quotation'}
-    description={latest ? 'The new version uses current costing. Previous versions retain their prices and terms.' : 'The quotation uses current costing and the selected supplier’s brand and model.'}
+    description={latest ? 'The new version uses current costing. Previous versions retain their prices and terms.' : 'The quotation includes the project’s item specifications, the offered brand and model, and your prices.'}
     onClose={onClose} action={action} saveLabel={latest ? 'Create revision' : 'Generate quotation'} onSubmit={() => action.perform(
       () => valueFrom(projectEndpoint(project.id) + '/quotations', { method:'POST', body:{ ...version(project), ...form, validUntil:dateInput(form.validUntil) } }),
       'Quotation version created.', onSaved,
@@ -234,6 +235,7 @@ export function ProjectQuotations({ project, revision, refresh }) {
   const [creating, setCreating] = useState(false)
   const [confirm, setConfirm] = useState(null)
   const action = useProjectAction()
+  const readyToShare = clientChecklistItems(project.checklist).every(step => !step?.required || !step.missing)
   return <Resource state={versions}>{rows => {
     const latest = rows[0]
     const eligible = ['COSTING','FOR_APPROVAL','READY_FOR_SUBMISSION','SUBMITTED','UNDER_EVALUATION'].includes(project.status) && latest?.status !== 'ACCEPTED'
@@ -253,25 +255,37 @@ export function ProjectQuotations({ project, revision, refresh }) {
               <StateBadge status={row.status}/><span className="ml-auto tabular-nums">{money(row.total)}</span>
             </summary>
             <div className="space-y-4 border-t divider p-3">
-              <InfoGrid items={[['Quotation version',row.revision],['Valid until',manilaStamp(row.validUntil)],['Submitted',manilaStamp(row.submittedAt)],
-                ['Delivery terms',row.deliveryTerms],['Payment terms',row.paymentTerms],['Signatory',row.signatory]]}/>
+              <InfoGrid items={[['Quotation version',row.revision],['Valid until',manilaStamp(row.validUntil)],['Sent to client',manilaStamp(row.submittedAt)],
+                ['Delivery terms',row.deliveryTerms],['Payment terms',row.paymentTerms],['Warranty',row.warranty],['Signatory',row.signatory]]}/>
               <Rows rows={row.items} columns={[
-                { key:'description', label:'Item', render: item => item.itemNumber + '. ' + item.description },
+                { key:'description', label:'Item and specifications', render:item => <div className="min-w-44 max-w-lg break-words">
+                  <p className="font-semibold">{item.itemNumber}. {item.description}</p>
+                  {item.specifications && <p className="mt-1 whitespace-pre-wrap text-sm subtle">{item.specifications}</p>}
+                  {item.warranty && <p className="mt-1 text-xs subtle">Item warranty · {item.warranty}</p>}
+                </div> },
                 { key:'model', label:'Brand and model', render: item => [item.brand,item.model].filter(Boolean).join(' ') || '—' },
                 { key:'quantity', label:'Quantity', render: item => item.quantity + ' ' + item.unit },
                 { key:'unitPrice', label:'Unit price', render: item => money(item.unitPrice) },
                 { key:'total', label:'Total', render: item => money(item.total) },
               ]}/>
-              {row.approvedAt && viewable(user,'EXPORT') && <ExportActions path={path + '/' + row.id + '/export'} reference={row.number}/>}
+              {row.approvedAt && viewable(user,'EXPORT') && (
+                readyToShare || row.submittedAt ? <div className="space-y-2">
+                  {!row.submittedAt && <p className="text-sm subtle">Download the approved quotation and attach it to your reply in Gmail.</p>}
+                  <ExportActions path={path + '/' + row.id + '/export'} reference={row.number}/>
+                </div> : <p className="text-sm subtle">Complete the <Link to={projectLink(project.id)} className={linkStyle}>client checklist</Link> before sharing this quotation.</p>
+              )}
               {row.id === latest.id && !projectClosed(project.status) && <div className="flex flex-wrap gap-2">
-                {actions.filter(([, , permission]) => viewable(user,permission)).map(([command,title]) => <Button type="button" size="sm" key={command} onClick={() => setConfirm({ row,command,title })}>{title}</Button>)}
+                {actions.filter(([command, , permission]) => viewable(user,permission) && (command !== 'record-submission' || readyToShare))
+                  .map(([command,title]) => <Button type="button" size="sm" key={command} onClick={() => setConfirm({ row,command,title })}>{title}</Button>)}
               </div>}
             </div>
           </details>
         })}</div>
       </Section>
       {creating && <QuoteDialog project={project} latest={latest} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); refresh() }}/>}
-      {confirm && <FormDialog title={confirm.title} description={'Quotation ' + confirm.row.number} onClose={() => setConfirm(null)} action={action} saveLabel={confirm.title}
+      {confirm && <FormDialog title={confirm.title}
+        description={confirm.command === 'record-submission' ? 'Confirm you sent ' + confirm.row.number + ' to the client in Gmail.' : 'Quotation ' + confirm.row.number}
+        onClose={() => setConfirm(null)} action={action} saveLabel={confirm.title}
         onSubmit={() => action.perform(() => valueFrom(path + '/' + confirm.row.id + '/status', { method:'POST', body:{ ...version(confirm.row), action:confirm.command } }),
           'Quotation status updated.', () => { setConfirm(null); refresh() })}/>}
     </div>

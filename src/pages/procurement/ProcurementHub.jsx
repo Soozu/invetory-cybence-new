@@ -15,14 +15,14 @@ import {
 
 const dateFilter = { dateFrom: '', dateTo: '' }
 const metrics = [
-  ['totalRfqs','Total RFQs'], ['activeRfqs','Active RFQs'], ['pendingQuotations','Pending quotations'], ['submittedQuotations','Submitted quotations'],
+  ['totalRfqs','Total projects'], ['activeRfqs','Active projects'], ['pendingQuotations','Pending quotations'], ['submittedQuotations','Submitted quotations'],
   ['awardedProjects','Awarded projects'], ['unsuccessfulQuotations','Unsuccessful quotations'], ['upcomingSubmissions','Due within 7 days'],
   ['abcValue','ABC value',true], ['quotationValue','Quotation value',true], ['awardedValue','Awarded value',true], ['estimatedProfit','Estimated gross profit',true],
-  ['pendingPurchaseOrders','Pending purchase orders'], ['pendingSupplierDeliveries','Pending supplier deliveries'],
+  ['pendingSupplierDeliveries','Pending supplier deliveries'],
   ['outstandingDeliveries','Outstanding client deliveries'], ['overdueTransactions','Overdue deadlines'],
 ]
 const projectColumns = [
-  { key: 'reference', label: 'Tracking number', render: row => <><ProjectRef row={row}/><span className="mt-1 block text-xs subtle">{row.officialReference}</span></> },
+  { key: 'reference', label: 'Project reference', render: row => <ProjectRef row={row}>{row.officialReference}</ProjectRef> },
   { key: 'title', label: 'Project', render: row => <span className="block min-w-40 font-semibold">{row.title}</span> },
   { key: 'client', label: 'Client', render: row => row.client.name },
   { key: 'deadline', label: 'Submission', render: row => <span className="whitespace-nowrap">{manilaStamp(row.submissionDeadline)}</span> },
@@ -32,8 +32,8 @@ const projectColumns = [
 
 function DateRange({ filters, setFilters }) {
   return <>
-    <FormField label="RFQ intake from" type="date" value={filters.dateFrom} max={filters.dateTo || undefined} onChange={dateFrom => setFilters(current => ({ ...current, dateFrom, page: 1 }))}/>
-    <FormField label="RFQ intake through" type="date" value={filters.dateTo} min={filters.dateFrom || undefined} onChange={dateTo => setFilters(current => ({ ...current, dateTo, page: 1 }))}/>
+    <FormField label="Project intake from" type="date" value={filters.dateFrom} max={filters.dateTo || undefined} onChange={dateFrom => setFilters(current => ({ ...current, dateFrom, page: 1 }))}/>
+    <FormField label="Project intake through" type="date" value={filters.dateTo} min={filters.dateFrom || undefined} onChange={dateTo => setFilters(current => ({ ...current, dateTo, page: 1 }))}/>
   </>
 }
 
@@ -49,7 +49,7 @@ function DashboardMetrics({ data }) {
 }
 
 function DeadlineQueue({ rows }) {
-  if (!rows.length) return <EmptyState icon={CalendarDays} title="No upcoming deadlines" description="Open RFQ, approval and delivery deadlines will appear here."/>
+  if (!rows.length) return <EmptyState icon={CalendarDays} title="No upcoming deadlines" description="Quotation, approval and delivery deadlines will appear here."/>
   return <ul className="divide-y divide-[var(--border)]">
     {rows.map(row => {
       const documentPath = row.referenceType === 'PurchaseRequest' ? 'purchase-requests' : 'purchase-orders'
@@ -68,15 +68,15 @@ export function ProcurementOverview() {
   const [filters, setFilters] = useState(dateFilter)
   const overview = useProjectData('/overview', { dateFrom: filters.dateFrom, dateTo: filters.dateTo })
   return <>
-    <PageHeader title="Procurement overview" subtitle="Client RFQs, deadlines, awards and fulfillment." actions={
-      viewable(user, 'CREATE') && <Link className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700" to={projectsPath + '/new'}><Plus size={16}/>Record RFQ</Link>
+    <PageHeader title="Procurement overview" subtitle="Client projects, quotations, deadlines and fulfillment." actions={
+      viewable(user, 'CREATE') && <Link className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700" to={projectsPath + '/new'}><Plus size={16}/>New project</Link>
     }/>
     <Card className="mb-4 grid gap-3 p-4 sm:grid-cols-[200px_200px_1fr]"><DateRange filters={filters} setFilters={setFilters}/></Card>
     <Resource state={overview}>{data => <div className="space-y-5">
       <DashboardMetrics data={data.metrics}/>
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <Section title="Monthly RFQ performance">
-          {data.monthly.length ? <div className="h-72" aria-label="Monthly counts of received, awarded and unsuccessful RFQs">
+        <Section title="Monthly project performance">
+          {data.monthly.length ? <div className="h-72" aria-label="Monthly counts of received, awarded and unsuccessful projects">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.monthly} margin={{ left: -24, right: 8, top: 10, bottom: 4 }}>
                 <CartesianGrid vertical={false} stroke="var(--border)"/>
@@ -88,7 +88,7 @@ export function ProcurementOverview() {
                 <Bar dataKey="unsuccessful" name="Unsuccessful" fill="#C16A2E" radius={[3,3,0,0]} maxBarSize={52} isAnimationActive={false}/>
               </BarChart>
             </ResponsiveContainer>
-          </div> : <EmptyState icon={ClipboardCheck} title="No RFQs in this date range"/>}
+          </div> : <EmptyState icon={ClipboardCheck} title="No projects in this date range"/>}
           {data.monthly.length > 0 && <div className="flex flex-wrap gap-4 text-xs subtle"><span className="border-l-4 border-[#315CCF] pl-2">Received</span><span className="border-l-4 border-[#0F8C73] pl-2">Awarded</span><span className="border-l-4 border-[#C16A2E] pl-2">Unsuccessful</span></div>}
         </Section>
         <Section title="Upcoming deadlines" action={<Link className={linkStyle + ' text-xs'} to="/procurement/calendar">Open calendar</Link>}><DeadlineQueue rows={data.upcoming}/></Section>
@@ -99,7 +99,7 @@ export function ProcurementOverview() {
         </Section>
         <Section title="Top clients">
           {data.clients.length ? <ul className="divide-y divide-[var(--border)]">{data.clients.map(row => <li key={row.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-            <Link className={linkStyle} to={'/procurement/clients/' + row.id}>{row.client}</Link><span className="whitespace-nowrap">{money(row.value)} <small className="subtle">· {row.count} RFQ{row.count !== 1 && 's'}</small></span>
+            <Link className={linkStyle} to={'/procurement/clients/' + row.id}>{row.client}</Link><span className="whitespace-nowrap">{money(row.value)} <small className="subtle">· {row.count} project{row.count !== 1 && 's'}</small></span>
           </li>)}</ul> : <p className="text-sm subtle">Client awards will appear here.</p>}
         </Section>
         <Section title="Supplier performance">
@@ -109,7 +109,7 @@ export function ProcurementOverview() {
         <Section title="Recent activity">
           {data.activity.length ? <ul className="divide-y divide-[var(--border)]">{data.activity.map(row => <li key={row.id} className="py-2.5 text-sm">
             <ProjectRef row={row} id={row.projectId}>{row.description}</ProjectRef><p className="mt-1 text-xs subtle">{[row.user && row.user.firstName + ' ' + row.user.lastName, manilaStamp(row.createdAt)].filter(Boolean).join(' · ')}</p>
-          </li>)}</ul> : <p className="text-sm subtle">Activity will appear after the first RFQ is recorded.</p>}
+          </li>)}</ul> : <p className="text-sm subtle">Activity will appear after the first project is created.</p>}
         </Section>
       </div>
     </div>}</Resource>
@@ -123,12 +123,12 @@ export function ProcurementProjects() {
   const projects = useProjectData('/projects', filters)
   const update = (key, value) => setFilters(current => ({ ...current, [key]: value, page: 1 }))
   return <>
-    <PageHeader title="Client RFQs" subtitle="Track each request from intake through award and completion." actions={
-      viewable(user, 'CREATE') && <Link to={projectsPath + '/new'} className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"><FilePlus2 size={16}/>Record RFQ</Link>
+    <PageHeader title="Client Projects" subtitle="Track client approval, prepare quotations, and follow each project through completion." actions={
+      viewable(user, 'CREATE') && <Link to={projectsPath + '/new'} className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"><FilePlus2 size={16}/>New project</Link>
     }/>
     <Card className="mb-4 space-y-3 p-4">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        <FormField label="Search RFQs" value={filters.search} onChange={value => update('search', value)} placeholder="Tracking number, reference, title or client" maxLength={120}/>
+        <FormField label="Search projects" value={filters.search} onChange={value => update('search', value)} placeholder="Project reference, title or client" maxLength={120}/>
         <FormField label="Status" value={filters.status} onChange={value => update('status', value)} options={labelsFor(filingStatuses)} placeholder="All statuses"/>
         <FormField label="Warehouse" value={filters.warehouse} onChange={value => update('warehouse', value)} options={idOptions(options.data?.warehouses)} placeholder="All warehouses"/>
       </div>
@@ -141,7 +141,7 @@ export function ProcurementProjects() {
       </div>
     </Card>
     <Resource state={projects}>{(rows, response) => <ServerTable rows={rows} columns={projectColumns} pagination={response.pagination}
-      onPage={page => setFilters(current => ({ ...current, page }))} emptyTitle="No RFQs match" emptyDescription="Change your filters or record a client RFQ."/>}</Resource>
+      onPage={page => setFilters(current => ({ ...current, page }))} emptyTitle="No projects match" emptyDescription="Change your filters or create a client project."/>}</Resource>
   </>
 }
 

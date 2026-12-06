@@ -69,8 +69,9 @@ export default function DocumentDetail() {
     ['Delivery receipt', record.sourceDelivery && <Link to={`/documents/${record.sourceDelivery.id}`} className="text-brand-600 hover:underline">{record.sourceDelivery.number || 'Open receipt'}</Link>],
     ['Billing statement', record.billingStatement && <Link to={`/documents/${record.billingStatement.id}`} className="text-brand-600 hover:underline">{record.billingStatement.number || 'Open statement'}</Link>],
     ['Workbook', record.sourceWorkbook], ['Worksheet', record.sourceSheet],
+    ...(!record.imported ? [['Company signature', details.includeSignature ? 'E-sign' : 'No e-sign']] : []),
     ...(quote ? [
-      ['Currency', record.currency], ['Company signature', details.includeSignature ? 'E-sign' : 'No e-sign'],
+      ['Currency', record.currency],
       ['Recorded payment terms', details.paymentTerms], ['Recorded delivery terms', details.deliveryTerms],
     ] : []),
   ]

@@ -9,8 +9,9 @@ import { can } from '../../lib/permissions.js'
 import { attachmentBlob, downloadAttachment } from '../../services/attachmentService.js'
 import {
   ErrorLine, FormDialog, FormField, Resource, Rows, Section, StateBadge, employeeName, label, labelsFor,
-  linkStyle, manilaDate, manilaStamp, money, projectClosed, projectEndpoint, projectLink,
-  projectsPath, useProjectAction, useProjectData, valueFrom, version, viewable,
+  checklistPayload, clientChecklistItems, clientChecklistLabels, isClientChecklistItem, linkStyle, manilaDate,
+  manilaStamp, money, projectClosed, projectEndpoint, projectLink, projectsPath, useProjectAction,
+  useProjectData, valueFrom, version, viewable,
 } from './ProjectUi.jsx'
 import { EditProjectItems } from './ProjectRfqForm.jsx'
 import { ProjectCosting, ProjectQuotations, ProjectSuppliers } from './ProjectCommercial.jsx'
@@ -41,13 +42,14 @@ const categoryCodes = [
 ]
 
 function ChecklistDialog({ project, onClose, refresh }) {
-  const [rows, setRows] = useState(project.checklist.map(row => ({ ...row, label:row.label })))
+  const clientRows = project.checklist.filter(row => isClientChecklistItem(row.label))
+  const [rows, setRows] = useState(() => project.checklist.filter(row => !isClientChecklistItem(row.label)))
   const action = useProjectAction()
   const set = (index,key,value) => setRows(current => current.map((row,at) => at === index ? { ...row,[key]:value } : row))
-  return <FormDialog title="Edit RFQ submission checklist" onClose={onClose} action={action} saveLabel="Save checklist"
+  return <FormDialog title="Edit quotation requirements" onClose={onClose} action={action} saveLabel="Save checklist"
     onSubmit={() => action.perform(() => valueFrom(projectEndpoint(project.id) + '/checklist', { method:'PUT', body:{
       ...version(project),
-      checklist:rows.map(row => ({ label:row.label, checked:row.checked, required:row.required, documentCategory:row.documentCategory || null })),
+      checklist:checklistPayload([...clientRows, ...rows]),
     } }), 'Checklist saved.', () => { onClose(); refresh() })}>
     {rows.map((row,index) => <div key={row.id || index} className="grid gap-3 rounded-lg border divider p-3 sm:grid-cols-2">
       <FormField label="Requirement" value={row.label} onChange={value => set(index,'label',value)} required maxLength={191}/>
@@ -60,45 +62,83 @@ function ChecklistDialog({ project, onClose, refresh }) {
         <Button type="button" icon={Trash2} size="sm" variant="ghost" onClick={() => setRows(current => current.filter((_,at) => at !== index))}>Remove</Button>
       </div>
     </div>)}
-    <Button type="button" size="sm" variant="secondary" icon={Plus} disabled={rows.length >= 50}
+    <Button type="button" size="sm" variant="secondary" icon={Plus} disabled={rows.length + clientRows.length >= 50}
       onClick={() => setRows(current => [...current,{ label:'',required:true,checked:false,documentCategory:null }])}>Add requirement</Button>
   </FormDialog>
+}
+
+function ClientChecklist({ project, refresh }) {
+  const { user } = useInventory()
+  const action = useProjectAction()
+  const steps = clientChecklistItems(project.checklist)
+  const completed = steps.map(step => Boolean(step && (step.documentCategory ? !step.missing : step.checked)))
+  const canEdit = viewable(user,'EDIT') && !projectClosed(project.status)
+  const canFitSteps = project.checklist.length + steps.filter(step => !step).length <= 50
+
+  function saveStep(index, checked) {
+    const updatedSteps = clientChecklistLabels.map((label, step) => ({
+      label:steps[step]?.label || label,
+      required:true,
+      documentCategory:steps[step]?.documentCategory,
+      checked:step === index ? checked : Boolean(steps[step]?.checked) && !(index === 0 && !checked),
+    }))
+    const otherRequirements = project.checklist.filter(row => !isClientChecklistItem(row.label))
+    action.perform(() => valueFrom(projectEndpoint(project.id) + '/checklist', { method:'PUT', body:{
+      ...version(project), checklist:checklistPayload([...otherRequirements, ...updatedSteps]),
+    } }), 'Client checklist saved.', refresh)
+  }
+
+  return <Section title="Client checklist">
+    <p className="mb-3 text-sm subtle">Confirm the client’s approval, then confirm their documents arrived in Gmail.</p>
+    <div className="space-y-2">{clientChecklistLabels.map((label, index) => <label key={label}
+      className="flex items-center gap-3 rounded-lg border divider px-3 py-2 text-sm">
+      <input type="checkbox" checked={completed[index]} onChange={event => saveStep(index, event.target.checked)}
+        disabled={!canEdit || !canFitSteps || action.busy || Boolean(steps[index]?.documentCategory) || (index === 1 && !completed[0])}/>
+      <span>{label}</span>
+    </label>)}</div>
+    {!canFitSteps && canEdit && <p className="mt-2 text-xs subtle">Remove an additional requirement to make room for the client checklist.</p>}
+    <ErrorLine message={action.error}/>
+  </Section>
 }
 
 function Overview({ project, refresh }) {
   const { user } = useInventory()
   const [checking, setChecking] = useState(false)
-  const missing = project.checklist.filter(row => row.required && row.missing).length
+  const otherRequirements = project.checklist.filter(row => !isClientChecklistItem(row.label))
+  const missing = otherRequirements.filter(row => row.required && row.missing).length
   return <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-    <Section title="RFQ details">
+    <Section title="Project details">
       <InfoGrid items={[
-        ['Tracking number',project.rfq.rfqNumber], ['Official reference',project.officialReference],
+        ['Project reference',project.officialReference],
         ['Client',<Link key="client" className={linkStyle} to={'/procurement/clients/' + project.client.id}>{project.client.name}</Link>],
         ['End user',project.department], ['Warehouse',project.rfq.warehouse.name], ['Assigned employee',employeeName(project.assignedTo)],
-        ['Date received',manilaDate(project.receivedOn)], ['Published',manilaDate(project.publishedOn)],
-        ['Submission deadline',manilaStamp(project.submissionDeadline)], ['Approval deadline',manilaStamp(project.approvalDeadline)],
+        ['Intake date',manilaDate(project.receivedOn)], ['Published',manilaDate(project.publishedOn)],
+        ['Quotation due',manilaStamp(project.submissionDeadline)], ['Approval deadline',manilaStamp(project.approvalDeadline)],
         ['Supplier reply deadline',manilaStamp(project.rfq.closingDate)], ['Approved budget',money(project.abc)],
         ['Delivery period',project.deliveryPeriod], ['Procurement method',project.procurementMethod],
         ['Priority',label(project.priority)], ['Contact details',project.contactDetails],
       ]}/>
       {project.requirements && <div className="mt-4 border-t divider pt-4"><h3 className="mb-2 text-sm font-semibold">Requirements and remarks</h3><p className="whitespace-pre-wrap text-sm subtle">{project.requirements}</p></div>}
     </Section>
-    <Section title="Submission checklist" action={viewable(user,'EDIT') && !projectClosed(project.status) && <Button type="button" size="sm" variant="secondary" onClick={() => setChecking(true)}>Edit checklist</Button>}>
-      {missing > 0 && <p className="mb-3 text-xs font-semibold text-amber-800 dark:text-amber-300">{missing} required {missing === 1 ? 'item remains' : 'items remain'}</p>}
-      {!project.checklist.length && <p className="text-sm subtle">Add requirements or document categories that must be checked before submission.</p>}
-      <ul className="divide-y divide-[var(--border)]">{project.checklist.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-        <div><p className="font-semibold">{row.label}</p><p className="mt-0.5 text-xs subtle">{row.required ? 'Required' : 'Optional'}{row.documentCategory && ' · ' + label(row.documentCategory)}</p></div>
-        <StateBadge status={row.missing ? 'PENDING' : 'COMPLETED'}/>
-      </li>)}</ul>
-      {checking && <ChecklistDialog project={project} onClose={() => setChecking(false)} refresh={refresh}/>}
-    </Section>
+    <div className="space-y-4">
+      <ClientChecklist project={project} refresh={refresh}/>
+      <Section title="Additional quotation requirements" action={viewable(user,'EDIT') && !projectClosed(project.status) && <Button type="button" size="sm" variant="secondary" onClick={() => setChecking(true)}>Edit requirements</Button>}>
+        {missing > 0 && <p className="mb-3 text-xs font-semibold text-amber-800 dark:text-amber-300">{missing} required {missing === 1 ? 'item remains' : 'items remain'}</p>}
+        {!otherRequirements.length && <p className="text-sm subtle">No additional requirements.</p>}
+        <ul className="divide-y divide-[var(--border)]">{otherRequirements.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+          <div><p className="font-semibold">{row.label}</p><p className="mt-0.5 text-xs subtle">{row.required ? 'Required' : 'Optional'}{row.documentCategory && ' · ' + label(row.documentCategory)}</p></div>
+          <StateBadge status={row.missing ? 'PENDING' : 'COMPLETED'}/>
+        </li>)}</ul>
+        {checking && <ChecklistDialog project={project} onClose={() => setChecking(false)} refresh={refresh}/>}
+      </Section>
+    </div>
   </div>
 }
 
 function Items({ project, refresh }) {
   const { user } = useInventory()
   const [editing, setEditing] = useState(false)
-  return <Section title="RFQ items" action={viewable(user,'EDIT') && !projectClosed(project.status) && <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(true)}>Edit items</Button>}>
+  return <Section title="Project items" action={viewable(user,'EDIT') && !projectClosed(project.status) && <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(true)}>Edit items</Button>}>
     <Rows rows={project.rfq.items} columns={[
       { key:'itemNumber', label:'Item' },{ key:'description', label:'Description', render:row => <div className="min-w-44 max-w-md"><strong>{row.description}</strong>{row.specifications && <p className="mt-1 whitespace-pre-wrap text-xs subtle">{row.specifications}</p>}</div> },
       { key:'category', label:'Category', render:row => row.category?.name || '—' },
@@ -176,11 +216,12 @@ function Documents({ project, refresh, revision }) {
   </div>
 }
 const tabs = [
-  ['overview','Overview',Overview],['items','RFQ Items',Items],['suppliers','Suppliers',ProjectSuppliers,'SUPPLIER_PRICES'],
+  ['overview','Overview',Overview],['items','Project Items',Items],['suppliers','Suppliers',ProjectSuppliers,'SUPPLIER_PRICES'],
   ['costing','Costing',ProjectCosting,'COSTING'],['quotations','Quotations',ProjectQuotations],['customer-pos','Customer POs',ProjectCustomerOrders],
   ['supplier-pos','Supplier POs',ProjectSupplierOrders],['inventory','Inventory',ProjectInventory],['deliveries','Deliveries',ProjectDeliveries],
   ['expenses','Expenses',ProjectExpenses,'COSTING'],['documents','Documents',Documents],['activity','Activity History',Activity],
 ]
+const orderTabs = new Set(['customer-pos', 'supplier-pos'])
 
 export default function ProjectDetail() {
   const { id } = useParams()
@@ -191,17 +232,18 @@ export default function ProjectDetail() {
   const action = useProjectAction()
   const details = useProjectData(projectEndpoint(id), {}, revision)
   const refresh = () => setRevision(current => current + 1)
-  const visible = tabs.filter(([, , ,permission]) => !permission || viewable(user,permission))
-  const active = visible.find(([key]) => key === query.get('tab')) || visible[0]
+  const permitted = tabs.filter(([, , ,permission]) => !permission || viewable(user,permission))
+  const active = permitted.find(([key]) => key === query.get('tab')) || permitted[0]
+  const visible = permitted.filter(tab => tab === active || !orderTabs.has(tab[0]))
   const Active = active[2]
   return <>
-    <Link to={projectsPath} className={linkStyle + ' mb-4 inline-flex items-center gap-2 text-sm'}><ArrowLeft size={14}/>Client RFQs</Link>
+    <Link to={projectsPath} className={linkStyle + ' mb-4 inline-flex items-center gap-2 text-sm'}><ArrowLeft size={14}/>Client Projects</Link>
     <Resource state={details}>{project => {
       const steps = (stages[project.status] || []).filter(status => viewable(user,['CANCELLED','NOT_AWARDED','COMPLETED'].includes(status) ? 'APPROVE_ORDER' : 'EDIT'))
       return <>
-        <PageHeader title={project.title} subtitle={[project.client.name, project.rfq.rfqNumber, project.officialReference].join(' · ')} actions={<>
+        <PageHeader title={project.title} subtitle={[project.client.name, project.officialReference].join(' · ')} actions={<>
           <StateBadge status={project.status}/>
-          {viewable(user,'EDIT') && !projectClosed(project.status) && <Link to={projectLink(project.id) + '/edit'} className="rounded-[10px] border divider bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold hover:bg-[var(--hover)]">Edit RFQ</Link>}
+          {viewable(user,'EDIT') && !projectClosed(project.status) && <Link to={projectLink(project.id) + '/edit'} className="rounded-[10px] border divider bg-[var(--surface)] px-3.5 py-2 text-sm font-semibold hover:bg-[var(--hover)]">Edit project</Link>}
           {steps.map(status => <Button type="button" key={status} size="sm" variant={['CANCELLED','NOT_AWARDED'].includes(status) ? 'secondary' : 'primary'} onClick={() => setNext(status)}>{captions[status]}</Button>)}
         </>}/>
         <Card className="mb-4 overflow-hidden">
@@ -209,7 +251,7 @@ export default function ProjectDetail() {
             onChange={title => setQuery({ tab:visible.find(([,label]) => title === label)[0] }, { replace:true })}/>
         </Card>
         <div role="tabpanel" aria-label={active[1]}><Active key={active[0]} project={project} revision={revision} refresh={refresh}/></div>
-        {next && <FormDialog title={captions[next]} description={'Update the status of ' + project.rfq.rfqNumber + '.'}
+        {next && <FormDialog title={captions[next]} description={'Update the status of ' + project.officialReference + '.'}
           onClose={() => setNext(null)} action={action} saveLabel={captions[next]} onSubmit={() => action.perform(
             () => valueFrom(projectEndpoint(id) + '/status', { method:'POST', body:{ ...version(project), status:next } }),
             'Project status updated.', () => { setNext(null); refresh() },
