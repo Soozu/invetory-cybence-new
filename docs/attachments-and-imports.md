@@ -37,11 +37,11 @@ Local storage uses generated UUID keys with exclusive writes. A failed metadata/
 
 The frontend has an Attachments hub for all twelve types and a contextual panel on supported record detail pages. Receipts and maintenance can be selected through the hub. Inputs are retained after errors, upload retries retain their UUID, and stale actions offer explicit reload.
 
-## CSV imports
+## Inventory imports
 
-The new `/imports` page replaces the old product importer. The old importer and its sequential/partial context helper were removed. No CSV row creates a product, supplier, unit, serial or asset before explicit batch confirmation.
+The new `/imports` page replaces the old product importer. The old importer and its sequential/partial context helper were removed. No import row creates a product, supplier, unit, serial or asset before explicit batch confirmation.
 
-Format is **UTF-8 CSV**, optionally with BOM; XLSX parsing is not implemented. Export an Excel worksheet as CSV. Original scope allowed CSV and/or XLSX. Limits: 1 MB, 100 data rows, 32 KB parsed record, 4000 characters per cell, 100 serialized units per opening-stock row. Quoted commas, doubled quotes and multiline text are handled by the pinned `csv-parse` parser. Duplicate/unknown/missing headers and malformed files are rejected rather than truncated. Blank physical lines are skipped; row numbers in preview/report identify logical CSV records, with header counted as row 1.
+Upload a **UTF-8 CSV** (optional BOM) or **Excel .xlsx** file of up to 1 MB and 100 data rows. Both formats use the same template headers and allow up to 32 KB per record, 4000 characters per cell and 100 serialized units per opening-stock row. In Excel, place headers on the first populated row of the first visible worksheet. Paste formulas as values and format identifiers such as SKUs and serial numbers as text to preserve leading zeros. Excel preview and report rows use worksheet row numbers. CSV previews count logical records starting with the header as row 1, and accept quoted commas, escaped quotes and multiline values.
 
 | Type | Required columns | Effect after confirmation |
 | --- | --- | --- |
@@ -51,15 +51,15 @@ Format is **UTF-8 CSV**, optionally with BOM; XLSX parsing is not implemented. E
 | SerialNumbers | sku,warehouseCode,serialNumber | Registers existing unreserved units, records history start and a zero-quantity correction; physical stock is unchanged |
 | Assets | sku,warehouseCode | Registers company assets through the existing asset service; consumes one available unit per row; serialized products also need serialNumber |
 
-Download templates contain all supported optional headers. The frontend includes paginated/searchable reference-code directories for active category/brand slugs, supplier codes and SKUs. Directories return only names/codes under the import's source permission. Warehouse selections use the current scoped directory and show their codes. Each warehouse CSV code must match the explicitly selected warehouse.
+Download templates contain all supported optional headers. The frontend includes paginated/searchable reference-code directories for active category/brand slugs, supplier codes and SKUs. Directories return only names/codes under the import's source permission. Warehouse selections use the current scoped directory and show their codes. Each warehouse code must match the explicitly selected warehouse.
 
-Products validate active category/brand/supplier references, duplicate SKU/barcode, strict nonnegative two-decimal costs, integer thresholds and true/false tracking. Supplier codes/company names and serial numbers are checked against both the file and database. Database constraints remain the final uniqueness guard. Asset dates use exact valid YYYY-MM-DD; eligibility includes availability, serial ownership, active maintenance, holds and claims. Aggregate rows cannot consume more units than are available.
+Products validate active category/brand/supplier references, duplicate SKU/barcode, strict nonnegative two-decimal costs, integer thresholds, serial tracking and lifetime warranty flags. Set `lifetimeWarranty` to true and leave `warrantyMonths` empty or zero for lifetime coverage. Supplier codes/company names and serial numbers are checked against both the file and database. Database constraints remain the final uniqueness guard. Asset dates accept YYYY-MM-DD text or Excel date cells. Eligibility includes availability, serial ownership, active maintenance, holds and claims. Aggregate rows cannot consume more units than are available.
 
 Opening stock is limited to a warehouse/product pair with no nonzero balance, registered warehouse serials or stock movement history. Established stock uses the existing adjustment workflow. Serialized opening stock follows the existing adjustment warranty-date policy; it does not invent a supplier receipt. Serial backfill requires unreserved physical units without registered serials and leaves receipt, supplier and warranty provenance unknown. It does not fabricate historical receiving, custody or maintenance. Assets are registered AVAILABLE, without automatic custody assignments.
 
 ### Staging and confirmation
 
-`ImportBatch` stores temporary parsed CSV rows, validated inputs, errors, dependency fingerprints, upload SHA/request UUID, uploader/warehouse, revision, expiry, status and immutable confirmation result/actor/reason. JSON is staging data; confirmed masters and inventory remain relational. Previews expire after 24 hours, and each uploader is limited to 20 active previews. Metadata is retained; automatic purge/retention is later administration work.
+`ImportBatch` stores temporary parsed file rows, validated inputs, errors, dependency fingerprints, upload SHA/request UUID, uploader/warehouse, revision, expiry, status and immutable confirmation result/actor/reason. JSON is staging data; confirmed masters and inventory remain relational. Previews expire after 24 hours, and each uploader is limited to 20 active previews. Metadata is retained; automatic purge/retention is later administration work.
 
 Import VIEW plus source VIEW are required to read templates/directories/previews/reports. CREATE plus the native source write action are required to stage/revalidate. CONFIRM additionally gates confirmation. Products/Suppliers/Assets use native CREATE; stock/serial imports use inventory EDIT. Batch contents are private to the uploader and administrators, with current warehouse authorization checked again. Revocation affects the next authenticated request.
 

@@ -21,7 +21,7 @@ This guide describes the current application screens and business workflows. The
 10. [Procurement](#10-procurement)
 11. [Asset management](#11-asset-management)
 12. [Monitoring](#12-monitoring)
-13. [Attachments and CSV imports](#13-attachments-and-csv-imports)
+13. [Attachments and inventory imports](#13-attachments-and-inventory-imports)
 14. [Reports and report schedules](#14-reports-and-report-schedules)
 15. [Users, roles, activity and settings](#15-users-roles-activity-and-settings)
 16. [Profile, preferences and sessions](#16-profile-preferences-and-sessions)
@@ -493,7 +493,7 @@ Only one active claim can exist for an eligible serial. Missing/changed provenan
 
 Stock Movement provides an audit trail of physical changes. Positive quantities add inventory; negative quantities remove it. Zero-quantity events can describe condition changes or serial reconciliation without changing physical totals. Use its CSV export for the displayed history available to your account.
 
-## 13. Attachments and CSV imports
+## 13. Attachments and inventory imports
 
 ### Attachments
 
@@ -507,18 +507,18 @@ Use **Management → Attachments**, or a supported record's attachment panel.
 
 Supported records: Product, Supplier, Purchase Request, RFQ, Supplier Quotation, Purchase Order, Purchase Receipt, Supplier Return, Stock Transfer, Asset, Maintenance Record and Warranty Claim.
 
-The current configured allowance is PDF, PNG, JPG/JPEG, WEBP, DOCX and XLSX, up to 10 MB. File content must match its format; protected/macro-enabled or unsupported Office documents can be rejected. XLSX can be an attachment even though it is not an import format.
+The current configured allowance is PDF, PNG, JPG/JPEG, WEBP, DOCX and XLSX, up to 10 MB. File content must match its format; protected/macro-enabled or unsupported Office documents can be rejected.
 
 Permissions must allow both the attachment action and its source record. Archived attachments retain their bytes but cannot be downloaded until restored. Private documents are downloaded through authenticated routes, not public filesystem links. Product images are a separate upload facility.
 
-### CSV Imports
+### Inventory imports
 
-1. Open **Management → CSV Imports**.
+1. Open **Management → Inventory Imports**.
 2. Select the import type.
 3. Select the intended warehouse for warehouse-based imports.
 4. Select **Download CSV template** and use the provided reference-code directories.
 5. Fill the template with real values. Preserve header names and exact reference codes.
-6. Save as UTF-8 CSV. From Excel, export a CSV; uploading an Excel workbook is not supported for import.
+6. Save as UTF-8 CSV or Excel .xlsx. In Excel, place headers on the first populated row of the first visible worksheet, paste formulas as values, and format codes and serial numbers as text to preserve leading zeros. Asset purchase dates accept Excel dates or YYYY-MM-DD text.
 7. Upload and generate the preview.
 8. Review every row, errors and totals. Fix errors in your file or use explicit revalidation where appropriate.
 9. Supply the confirmation reason and select **Confirm import** only after review.
@@ -532,7 +532,7 @@ Permissions must allow both the attachment action and its source record. Archive
 | SerialNumbers | Registers serial identities for eligible existing physical units; does not add units |
 | Assets | Registers company equipment and consumes one available warehouse unit per row |
 
-Limits: 1 MB per CSV, 100 data rows and a 24-hour preview lifetime. Serialized opening-stock rows use semicolon-separated serials in the template field. An invalid row prevents the confirmed batch from being applied; preview alone does not create business stock or catalog records.
+Limits: 1 MB per file, 100 data rows and a 24-hour preview lifetime. Serialized opening-stock rows use semicolon-separated serials in the template field. An invalid row prevents the confirmed batch from being applied; preview alone does not create business stock or catalog records.
 
 If references or balances changed after preview, revalidate and review the new revision before confirmation. Existing inventory must not be imported again as opening stock. For already-imported units with missing serials, use the eligible SerialNumbers reconciliation import with actual device serials; do not invent serials or add the quantities again.
 
@@ -801,7 +801,7 @@ The basic `/api/health` endpoint reports API/database readiness only. `/api/syst
 
 - The app manages inventory/procurement/assets; it does not provide a complete POS, customer invoicing, payment, refund or profit-accounting workflow.
 - Generic serialized Stock Out marks serials Disposed. Reservation fulfillment marks them Issued. Neither records a dedicated Sold status.
-- CSV imports require UTF-8 CSV; XLSX import parsing is not implemented.
+- Inventory imports accept UTF-8 CSV and Excel .xlsx files.
 - Report exports cover one selected page. Scheduled snapshots cover up to 100 rows and are not emailed.
 - Warranty outcomes are evidence records and do not perform replacement receiving, stock clearance or payments.
 - Company asset returns do not restock warehouse inventory.

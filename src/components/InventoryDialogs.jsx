@@ -1,10 +1,27 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useInventory } from '../context/InventoryContext.jsx'
 import { productAtWarehouse } from '../lib/inventory.js'
 import { Button, Field, Modal, Select } from './ui.jsx'
 
-export function StockAdjustmentDialog({ open, onOpenChange, productId, warehouseId }) {
-  const { products, warehouses, settings, defaultWarehouseId, stockBalances, adjustStock, isMutating } = useInventory()
+export function StockAdjustmentDialog(props) {
+  return props.open ? <StockAdjustmentForm {...props} /> : null
+}
+
+function reviewedBalance(balances, productId, warehouseId) {
+  const row = balances[productId]?.find(item => item.warehouseId === warehouseId)
+  return { expectedQuantity: row?.quantity ?? 0, expectedStockUpdatedAt: row?.updatedAt ?? null }
+}
+
+function StockAdjustmentForm({ open, onOpenChange, productId, warehouseId }) {
+  const { products, warehouses, settings, defaultWarehouseId, stockBalances, adjustStock, refreshData, isMutating, user } = useInventory()
+  const storageKey = `techstock-pending-adjustment-${user.id}`
+  const [recovery] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(storageKey)) } catch { return null }
+  })
+  const [uncertain, setUncertain] = useState(Boolean(recovery))
+  const [stale, setStale] = useState(false)
+  const [reloading, setReloading] = useState(false)
+  const submitting = useRef(false)
   const primaryWarehouse = products.find(product => product.id === productId)?.warehouse
   const initialWarehouse = warehouseId || warehouses.find(warehouse => warehouse.name === primaryWarehouse)?.id
     || warehouses.find(warehouse => warehouse.id === defaultWarehouseId)?.id
@@ -13,53 +30,91 @@ export function StockAdjustmentDialog({ open, onOpenChange, productId, warehouse
     productId: productId || '', warehouseId: initialWarehouse, quantity: '', type: 'Stock In',
     reason: '', reference: '', notes: '', serialNumbers: '',
   })
-  const [form, setForm] = useState(initialForm)
+  const [form, setForm] = useState(() => recovery || { ...initialForm(), requestKey: crypto.randomUUID() })
   const [error, setError] = useState('')
   const current = products.find(product => product.id === form.productId)
   const balance = current && productAtWarehouse(current, stockBalances[current.id], form.warehouseId)
   const quantityLabel = form.type === 'Correction' ? 'New stock count' : 'Quantity'
   const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
-  const changeLocation = (key, value) => setForm(previous => ({ ...previous, [key]: value, serialNumbers: '' }))
+  const changeSelection = (key, value) => {
+    const next = { ...form, [key]: value, serialNumbers: '', quantity: '' }
+    setForm({ ...next, ...reviewedBalance(stockBalances, next.productId, next.warehouseId) })
+    setError('')
+    setStale(false)
+  }
+
+  async function reloadBalance() {
+    setReloading(true)
+    try {
+      const latest = await refreshData()
+      setForm(previous => ({ ...previous, ...reviewedBalance(latest.stockBalances, previous.productId, previous.warehouseId), quantity: '', serialNumbers: '' }))
+      setError('')
+      setStale(false)
+    } catch (err) { setError(err.message) }
+    finally { setReloading(false) }
+  }
 
   async function submit(event) {
     event.preventDefault()
+    if (submitting.current || stale || reloading) return
     if (!form.productId || !form.warehouseId || form.quantity === '' || !form.reason.trim()) {
       setError('Complete the product, warehouse, quantity and reason fields.')
       return
     }
     setError('')
-    if (await adjustStock(form)) {
-      setForm(initialForm())
+    submitting.current = true
+    try {
+      try { sessionStorage.setItem(storageKey, JSON.stringify(form)) } catch { /* Memory retains this tab's retry key. */ }
+      await adjustStock(form)
+      try { sessionStorage.removeItem(storageKey) } catch {}
       onOpenChange(false)
+    } catch (err) {
+      const unknown = !err.status || err.status >= 500 || err.status === 408 ||
+        (uncertain && [401, 403, 429].includes(err.status))
+      setUncertain(unknown)
+      if (!unknown) {
+        try { sessionStorage.removeItem(storageKey) } catch {}
+      }
+      setStale(Boolean(err.errors?.some(issue => issue.field === 'expectedStockUpdatedAt')))
+      setError(err.errors?.[0]?.message || err.message)
+    } finally {
+      submitting.current = false
     }
   }
 
-  return <Modal open={open} onOpenChange={onOpenChange} title="Adjust stock" description="Record a stock change with a clear audit trail." width="max-w-xl">
+  return <Modal open={open} onOpenChange={value => { if (!submitting.current) onOpenChange(value) }} title="Adjust stock" description="Record a stock change with a clear audit trail." width="max-w-xl">
     <form onSubmit={submit} className="space-y-4">
+      {uncertain && <p role="status" className="text-sm subtle">The previous submission has no confirmed response. Retry it to retrieve the recorded result.</p>}
+      <fieldset disabled={uncertain || isMutating || reloading} className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Product" required><Select aria-label="Product" value={form.productId} onChange={value => changeLocation('productId', value)}
+        <Field label="Product" required><Select aria-label="Product" value={form.productId} onChange={value => changeSelection('productId', value)}
           options={products.filter(product => !product.inactive).map(product => ({ label: product.name, value: product.id }))} placeholder="Select product" /></Field>
-        <Field label="Warehouse" required><Select aria-label="Warehouse" value={form.warehouseId} onChange={value => changeLocation('warehouseId', value)}
+        <Field label="Warehouse" required><Select aria-label="Warehouse" value={form.warehouseId} onChange={value => changeSelection('warehouseId', value)}
           options={warehouses.map(warehouse => ({ label: warehouse.name, value: warehouse.id }))} placeholder="Select warehouse" /></Field>
-        <Field label="Adjustment type" required><Select aria-label="Adjustment type" value={form.type} onChange={value => set('type', value)}
+        <Field label="Adjustment type" required><Select aria-label="Adjustment type" value={form.type} onChange={value => changeSelection('type', value)}
           options={['Stock In', 'Stock Out', 'Correction', 'Damage', 'Return', 'Opening Stock']} placeholder="Select type" /></Field>
         <Field label={quantityLabel} required><input className="field" aria-label={quantityLabel} type="number" min={form.type === 'Correction' ? 0 : 1}
           value={form.quantity} onChange={event => set('quantity', event.target.value)} placeholder="0" /></Field>
       </div>
       {current && form.warehouseId && <div className="rounded-xl bg-brand-50 px-4 py-3 text-xs text-brand-700 dark:bg-brand-500/10 dark:text-brand-500">
-        Current stock: <strong>{balance?.stock ?? 0} units</strong> · Available: <strong>{balance ? balance.stock - balance.reserved : 0} units</strong>
+        {form.type === 'Correction' ? <>Reviewed stock: <strong>{form.expectedQuantity} units</strong></> :
+          <>Current stock: <strong>{balance?.stock ?? 0} units</strong> · Available: <strong>{balance ? balance.stock - balance.reserved : 0} units</strong></>}
       </div>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Reason" required><input className="field" value={form.reason} onChange={event => set('reason', event.target.value)} placeholder="e.g. Cycle count" /></Field>
         <Field label="Reference number"><input className="field" value={form.reference} onChange={event => set('reference', event.target.value)} placeholder="Optional reference" /></Field>
       </div>
+      {form.type === 'Return' && <Field label="Condition on return" required><Select aria-label="Condition on return" value={form.returnCondition || 'AVAILABLE'} onChange={value => set('returnCondition', value)}
+        options={[{ value: 'AVAILABLE', label: 'Available' }, { value: 'QUARANTINE', label: 'Quarantine' }, { value: 'DEFECTIVE', label: 'Defective' }, { value: 'FOR_REPAIR', label: 'For repair' }]} /></Field>}
       {current?.serialTracking && <Field label="Serial numbers (one per line)" required><textarea rows="3" className="field resize-none" value={form.serialNumbers}
         onChange={event => set('serialNumbers', event.target.value)} placeholder="Enter one serial number for each unit added or removed" /></Field>}
       <Field label="Notes"><textarea rows="3" className="field resize-none" value={form.notes} onChange={event => set('notes', event.target.value)} placeholder="Add any supporting details..." /></Field>
-      {error && <p className="text-xs text-rose-600">{error}</p>}
+      </fieldset>
+      {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
+      {stale && <Button type="button" variant="secondary" disabled={reloading} onClick={reloadBalance}>Reload balance</Button>}
       <div className="flex justify-end gap-2 pt-2">
-        <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
-        <Button type="submit" disabled={isMutating} loading={isMutating}>{isMutating ? 'Saving…' : 'Save adjustment'}</Button>
+        <Button type="button" variant="secondary" disabled={isMutating} onClick={() => onOpenChange(false)}>{uncertain ? 'Close' : 'Cancel'}</Button>
+        <Button type="submit" disabled={isMutating || stale || reloading} loading={isMutating}>{isMutating ? 'Saving…' : uncertain ? 'Retry adjustment' : 'Save adjustment'}</Button>
       </div>
     </form>
   </Modal>

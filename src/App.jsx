@@ -153,6 +153,7 @@ export default function App() { return <Routes><Route path="/login" element={<Lo
   <Route path="/procurement/suppliers/:id" element={<SupplierDetails/>}/>
   <Route path="/procurement/purchase-orders" element={<PurchaseOrders/>}/>
   <Route path="/procurement/purchase-orders/new" element={<CreatePurchaseOrder/>}/>
+  <Route path="/procurement/purchase-orders/:id/edit" element={<CreatePurchaseOrder/>}/>
   <Route path="/procurement/purchase-orders/:id" element={<PurchaseOrderDetails/>}/>
   <Route path="/procurement/receiving" element={<Receiving/>}/>
   <Route path="/procurement/receiving/:id" element={<Receiving detail/>}/>

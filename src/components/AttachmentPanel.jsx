@@ -119,7 +119,7 @@ export default function AttachmentPanel({ entityType, entityId, onSaved }) {
 }
 
 const detailTargets = [
-  [/^\/products\/([^/]+)$/, 'Product'], [/^\/procurement\/suppliers\/([^/]+)$/, 'Supplier'],
+
   [/^\/procurement\/purchase-requests\/([^/]+)$/, 'PurchaseRequest'], [/^\/procurement\/rfqs\/([^/]+)\/quotations\/([^/]+)$/, 'SupplierQuotation', 2],
   [/^\/procurement\/rfqs\/([^/]+)$/, 'RFQ'], [/^\/procurement\/purchase-orders\/([^/]+)$/, 'PurchaseOrder'],
   [/^\/procurement\/supplier-returns\/([^/]+)$/, 'SupplierReturn'], [/^\/inventory\/transfers\/([^/]+)$/, 'StockTransfer'],

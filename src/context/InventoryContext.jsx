@@ -78,14 +78,19 @@ export function InventoryProvider({ children }) {
     catch { /* Clear the client session even if the API is temporarily unavailable. */ }
     finally { setUser(null); setData(empty); setAuthError(''); setAuthState('unauthenticated') }
   }
-  const run = async (operation, success) => {
+  const run = async (operation, success, propagateError = false) => {
     setPendingOperations(count => count + 1)
     try {
       const result = await operation()
-      await refreshData()
-      if (success) notify(success)
+      try {
+        await refreshData()
+        if (success) notify(success)
+      } catch {
+        notify(`${success || 'Changes saved.'} Reload the page to see the latest data.`, 'warning')
+      }
       return result
     } catch (error) {
+      if (propagateError) throw error
       notify(messageOf(error), 'error')
       return null
     } finally {
@@ -98,9 +103,10 @@ export function InventoryProvider({ children }) {
     brandId: requiredId(data.brands, product.brand, 'brand'),
     defaultSupplierId: product.supplier ? requiredId(data.suppliers, product.supplier, 'supplier') : null,
     model: product.model || null, description: product.description || null, unit: product.unit || 'pcs',
-    minimumStock: Number(product.min) || 0, maximumStock: Number(product.max) || 0,
+    minimumStock: product.min === '' ? undefined : Number(product.min), maximumStock: Number(product.max) || 0,
     reorderPoint: Number(product.reorder) || 0, purchaseCost: Number(product.cost) || 0,
     warrantyMonths: Number.parseInt(product.warranty, 10) || 0,
+    lifetimeWarranty: product.warranty === 'Lifetime',
     trackSerialNumbers: Boolean(product.serialTracking),
     image: await productsApi.uploadProductImage(product.image)
   })
@@ -115,12 +121,15 @@ export function InventoryProvider({ children }) {
       reactivate ? 'Product reactivated.' : 'Product archived.')
   }
   const adjustStock = form => run(() => inventoryApi.adjustStock({
+    requestKey: form.requestKey,
+    ...(form.type === 'Correction' ? { expectedQuantity: form.expectedQuantity, expectedStockUpdatedAt: form.expectedStockUpdatedAt } : {}),
     productId: form.productId,
     warehouseId: form.warehouseId,
     type: enumValue(form.type), quantity: Number(form.quantity), reason: form.reason,
     referenceNumber: form.reference || undefined, notes: form.notes || undefined,
+    returnCondition: form.type === 'Return' ? form.returnCondition || 'AVAILABLE' : undefined,
     serialNumbers: form.serialNumbers?.split(/[\n,]+/).map(value => value.trim()).filter(Boolean)
-  }), 'Stock updated.')
+  }), 'Stock updated.', true)
   const createTransfer = form => run(async () => {
     const response = await inventoryApi.createTransfer({
       sourceWarehouseId: requiredId(data.warehouses, form.from, 'source warehouse'),
@@ -156,18 +165,23 @@ export function InventoryProvider({ children }) {
     name: warehouse.name, address: warehouse.location || null,
     managerId: data.users.find(user => user.name === warehouse.manager)?.id || null
   } }), 'Warehouse added.')
-  const createOrder = (form, status = 'Draft') => run(async () => {
-    const response = await ordersApi.createPurchaseOrder({
-      supplierId: requiredId(data.suppliers, form.supplier, 'supplier'),
-      warehouseId: requiredId(data.warehouses, form.warehouse, 'warehouse'),
+  const orderPayload = form => ({
+      supplierId: form.supplierId, warehouseId: form.warehouseId,
       expectedDelivery: form.expected || null, reference: form.reference || null, notes: form.notes || null,
       tax: Number(form.tax) || 0, shipping: Number(form.shipping) || 0,
       items: form.lines.map(line => ({ productId: line.productId, quantity: Number(line.quantity), unitCost: Number(line.cost) }))
-    })
-    if (status !== 'Draft') await ordersApi.purchaseOrderAction(response.data.id, 'submit')
+  })
+  const editOrder = (id, form) => run(async () => {
+    const response = await ordersApi.updatePurchaseOrder(id, { ...orderPayload(form), expectedUpdatedAt: form.expectedUpdatedAt })
     return response.data.id
-  }, status === 'Draft' ? 'Purchase order saved as draft.' : 'Purchase order submitted.')
-  const orderAction = (id, action) => run(() => ordersApi.purchaseOrderAction(id, action), ({ submit: 'Purchase order submitted.', approve: 'Purchase order approved.', cancel: 'Purchase order cancelled.' })[action])
+  }, 'Purchase order updated.')
+  const orderAction = (id, action) => run(() => ordersApi.purchaseOrderAction(id, action), ({ submit: 'Purchase order submitted.', approve: 'Purchase order approved.', order: 'Purchase order marked ordered.', cancel: 'Purchase order cancelled.' })[action])
+  const createOrder = async (form, status = 'Draft') => {
+    const response = await run(() => ordersApi.createPurchaseOrder(orderPayload(form)), 'Purchase order saved as draft.')
+    if (!response) return null
+    if (status !== 'Draft') await orderAction(response.data.id, 'submit')
+    return response.data.id
+  }
   const receiveOrder = (orderId, quantities, serialInputs = {}) => run(() => {
     const order = data.orders.find(item => item.id === orderId)
     const items = order.lines.filter(line => Number(quantities[line.productId]) > 0).map(line => ({
@@ -221,7 +235,7 @@ export function InventoryProvider({ children }) {
   return <InventoryContext.Provider value={{
     ...data, user, authState, authError, isMutating: pendingOperations > 0, retryConnection: restore, login, logout, refreshData, notify, toast,
     saveProduct, archiveProduct, adjustStock, createTransfer, transferAction,
-    addSupplier, addCategory, addBrand, toggleCategory, toggleBrand, addWarehouse, createOrder, orderAction,
+    addSupplier, addCategory, addBrand, toggleCategory, toggleBrand, addWarehouse, createOrder, editOrder, orderAction,
     receiveOrder,
     setSerialStatus, markNotification, saveSettings, addUser, setUserWarehouses, toggleUser, setPermission
   }}>{children}</InventoryContext.Provider>

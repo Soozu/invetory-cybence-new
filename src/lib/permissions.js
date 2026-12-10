@@ -39,6 +39,7 @@ export function routePermission(path) {
   if (/^\/procurement\/supplier-returns\/[^/]+\/edit$/.test(path)) return 'supplier_returns.EDIT'
   if (path.startsWith('/procurement/supplier-returns')) return 'supplier_returns.VIEW'
   if (path.startsWith('/procurement/suppliers')) return 'suppliers.VIEW'
+  if (/^\/procurement\/purchase-orders\/[^/]+\/edit$/.test(path)) return { all: ['purchasing.EDIT','purchasing.VIEW'] }
   if (path === '/procurement/purchase-orders/new') return 'purchasing.CREATE'
   if (path.startsWith('/procurement')) return 'purchasing.VIEW'
   if (path.startsWith('/assets') || path.startsWith('/monitoring/expiring-warranty')) return 'assets.VIEW'

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 describe('frontend API transport regressions', () => {
   let api, fetchMock, events
   const json = (status, value) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+  const session = (accessToken, id = 'user-a') => ({ accessToken, user: { id } })
   const success = data => json(200, { success: true, data })
   const failure = (status, message = 'Request failed') => json(status, { success: false, message, errors: [] })
   beforeEach(async () => {
@@ -12,6 +13,7 @@ describe('frontend API transport regressions', () => {
     fetchMock = vi.fn(); events = new EventTarget()
     vi.stubGlobal('fetch', fetchMock); vi.stubGlobal('window', events)
     api = await import('../src/lib/api.js')
+    api.setAccessToken('old', 'user-a')
   })
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
@@ -24,7 +26,7 @@ describe('frontend API transport regressions', () => {
     vi.stubEnv('DEV', dev)
     const { refreshSession } = await import('../src/lib/api.js')
 
-    fetchMock.mockResolvedValue(success({ accessToken: 'rotated' }))
+    fetchMock.mockResolvedValue(success(session('rotated')))
     await refreshSession()
 
     expect(fetchMock).toHaveBeenCalledWith(url, expect.objectContaining({
@@ -34,7 +36,7 @@ describe('frontend API transport regressions', () => {
   })
 
   it('sends credentials and only the memory token, retaining zero and false query values', async () => {
-    api.setAccessToken('memory-token'); fetchMock.mockResolvedValue(success({ id: 'row' }))
+    api.setAccessToken('memory-token', 'user-a'); fetchMock.mockResolvedValue(success({ id: 'row' }))
     await api.apiRequest('/rows', { params: { page: 0, enabled: false, empty: '', nil: null, omitted: undefined } })
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/rows?page=0&enabled=false')
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'include', headers: { Authorization: 'Bearer memory-token' } })
@@ -47,17 +49,63 @@ describe('frontend API transport regressions', () => {
   })
   it('leaves multipart boundaries to fetch and retains the same body on refresh retry', async () => {
     const body = new FormData(); body.append('file', new Blob(['test']), 'test.txt')
-    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success({ accessToken: 'rotated' })).mockResolvedValueOnce(success({ id: 'uploaded' }))
+    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success(session('rotated'))).mockResolvedValueOnce(success({ id: 'uploaded' }))
     expect((await api.apiRequest('/attachments/Product/p', { method: 'POST', body })).data.id).toBe('uploaded')
     for (const index of [0, 2]) { expect(fetchMock.mock.calls[index][1].body).toBe(body); expect(fetchMock.mock.calls[index][1].headers['Content-Type']).toBeUndefined() }
     expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer rotated')
   })
+  it('restores the signed-in user on startup and retries a write under that same user', async () => {
+    api.setAccessToken(null)
+    const body = { requestKey: 'submission-1' }
+    fetchMock.mockResolvedValueOnce(success(session('startup-token', 'user-b')))
+      .mockResolvedValueOnce(failure(401))
+      .mockResolvedValueOnce(success(session('rotated-token', 'user-b')))
+      .mockResolvedValueOnce(success({ id: 'adjustment' }))
+    expect((await api.refreshSession()).user.id).toBe('user-b')
+    expect((await api.apiRequest('/inventory/adjust', { method: 'POST', body })).data.id).toBe('adjustment')
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer startup-token')
+    expect(fetchMock.mock.calls[3][1]).toMatchObject({ body: JSON.stringify(body), headers: { Authorization: 'Bearer rotated-token' } })
+  })
+  it('stops the pending adjustment when the shared refresh cookie belongs to another user', async () => {
+    const expired = vi.fn()
+    events.addEventListener('techstock:session-expired', expired)
+    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success(session('other-token', 'user-b')))
+      .mockResolvedValueOnce(success({ id: 'should-never-be-written' }))
+    await expect(api.apiRequest('/inventory/adjust', { method: 'POST', body: { requestKey: 'submission-1' } })).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(expired).toHaveBeenCalledOnce()
+    await api.apiRequest('/rows')
+    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBeUndefined()
+  })
+  it('keeps a newly signed-in account when the previous account has a refresh in flight', async () => {
+    const expired = vi.fn()
+    events.addEventListener('techstock:session-expired', expired)
+    let finishRefresh
+    fetchMock.mockResolvedValueOnce(failure(401))
+      .mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve }))
+      .mockResolvedValueOnce(success({}))
+    const pending = api.apiRequest('/inventory/adjust', { method: 'POST', body: { requestKey: 'submission-1' } })
+    await vi.waitFor(() => expect(finishRefresh).toBeTypeOf('function'))
+    api.setAccessToken('new-login', 'user-b')
+    finishRefresh(success(session('late-refresh')))
+    await expect(pending).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(expired).not.toHaveBeenCalled()
+    await api.apiRequest('/rows')
+    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer new-login')
+  })
+  it('does not submit a write from an unauthenticated tab under a refreshed account', async () => {
+    api.setAccessToken(null)
+    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success(session('another-user', 'user-b')))
+    await expect(api.apiRequest('/inventory/adjust', { method: 'POST', body: { requestKey: 'submission-1' } })).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
   it('shares one in-flight refresh and resets the promise for a later refresh', async () => {
     let finish; fetchMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
     const first = api.refreshSession(), second = api.refreshSession()
-    expect(fetchMock).toHaveBeenCalledTimes(1); finish(success({ accessToken: 'one' }))
+    expect(fetchMock).toHaveBeenCalledTimes(1); finish(success(session('one')))
     expect(await first).toEqual(await second)
-    fetchMock.mockResolvedValueOnce(success({ accessToken: 'two' })); await api.refreshSession()
+    fetchMock.mockResolvedValueOnce(success(session('two'))); await api.refreshSession()
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
   it('refreshes and retries concurrent unauthorized requests with one refresh call', async () => {
@@ -65,7 +113,7 @@ describe('frontend API transport regressions', () => {
     fetchMock.mockImplementation(url => url.endsWith('/auth/refresh') ? new Promise(resolve => { finish = resolve }) : Promise.resolve(fetchMock.mock.calls.length <= 2 ? failure(401) : success({ id: url })))
     const first = api.apiRequest('/a'), second = api.apiRequest('/b')
     await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
-    finish(success({ accessToken: 'new' })); await Promise.all([first, second])
+    finish(success(session('new'))); await Promise.all([first, second])
     expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1)
   })
   it.each([403, 409, 429, 500])('does not refresh a %i response', async status => {
@@ -77,14 +125,14 @@ describe('frontend API transport regressions', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
   })
   it('emits session expiry and clears the token when refresh is rejected', async () => {
-    const expired = vi.fn(); events.addEventListener('techstock:session-expired', expired); api.setAccessToken('old')
+    const expired = vi.fn(); events.addEventListener('techstock:session-expired', expired)
     fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(failure(401))
     await expect(api.apiRequest('/rows')).rejects.toMatchObject({ status: 401 }); expect(expired).toHaveBeenCalledOnce()
     fetchMock.mockResolvedValueOnce(success([])); await api.apiRequest('/rows')
     expect(fetchMock.mock.calls[2][1].headers.Authorization).toBeUndefined()
   })
   it.each([429, 503])('preserves the session and original error during a temporary %i refresh failure', async status => {
-    const expired = vi.fn(); events.addEventListener('techstock:session-expired', expired); api.setAccessToken('old')
+    const expired = vi.fn(); events.addEventListener('techstock:session-expired', expired)
     fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(failure(status, 'Try again later.'))
     await expect(api.apiRequest('/rows')).rejects.toMatchObject({ status, message: 'Try again later.' }); expect(expired).not.toHaveBeenCalled()
     fetchMock.mockResolvedValueOnce(success([])); await api.apiRequest('/rows')
@@ -94,10 +142,10 @@ describe('frontend API transport regressions', () => {
     const expired = vi.fn(); events.addEventListener('techstock:session-expired', expired)
     fetchMock.mockResolvedValueOnce(failure(401)).mockRejectedValueOnce(new TypeError('offline'))
     await expect(api.apiRequest('/rows')).rejects.toMatchObject({ status: 0 }); expect(expired).not.toHaveBeenCalled()
-    fetchMock.mockResolvedValueOnce(success({ accessToken: 'recovered' })); await api.refreshSession()
+    fetchMock.mockResolvedValueOnce(success(session('recovered'))); await api.refreshSession()
   })
   it('retries a request at most once and preserves errors from that retry', async () => {
-    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success({ accessToken: 'new' })).mockResolvedValueOnce(failure(409, 'Stock changed.'))
+    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success(session('new'))).mockResolvedValueOnce(failure(409, 'Stock changed.'))
     await expect(api.apiRequest('/rows')).rejects.toMatchObject({ status: 409, message: 'Stock changed.' }); expect(fetchMock).toHaveBeenCalledTimes(3)
   })
   it('rejects malformed successful JSON and incomplete refresh responses as transport errors', async () => {

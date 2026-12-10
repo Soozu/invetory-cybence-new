@@ -1,7 +1,6 @@
 const DEFAULT_API_URL = import.meta.env.DEV ? 'http://localhost:5000/api' : '/api'
 const API_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/$/, '')
-let accessToken = null
-let refreshPromise = null
+let session = { accessToken: null, userId: null, refreshPromise: null }
 
 export class ApiError extends Error {
   constructor(status, message, errors = []) {
@@ -28,7 +27,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = REQUEST_TIMEOUT_M
 
 export const apiOrigin = API_URL.replace(/\/api$/, '')
 export const assetUrl = value => value?.startsWith('/uploads/') ? `${apiOrigin}${value}` : value || ''
-export const setAccessToken = token => { accessToken = token }
+export const setAccessToken = (accessToken, userId = null) => {
+  if (accessToken && !userId) throw new ApiError(502, 'The server returned an incomplete sign-in response.')
+  session = { accessToken, userId, refreshPromise: null }
+}
+
+const sessionChanged = () => new ApiError(401, 'The signed-in account changed. Sign in again to continue.')
 
 async function parseResponse(response) {
   let payload
@@ -46,21 +50,36 @@ async function parseResponse(response) {
 }
 
 export async function refreshSession() {
-  if (!refreshPromise) refreshPromise = fetchWithTimeout(`${API_URL}/auth/refresh`, {
+  const current = session
+  if (!current.refreshPromise) current.refreshPromise = fetchWithTimeout(`${API_URL}/auth/refresh`, {
     method: 'POST', credentials: 'include'
   }).then(parseResponse).then(payload => {
-    if (typeof payload.data?.accessToken !== 'string' || !payload.data.accessToken) throw new ApiError(502, 'The server returned an invalid session response. Please try again.')
-    accessToken = payload.data.accessToken
-    return payload.data
+    if (current !== session) throw sessionChanged()
+    const refreshed = payload.data
+    if (typeof refreshed?.accessToken !== 'string' || !refreshed.accessToken || !refreshed.user?.id) {
+      throw new ApiError(502, 'The server returned an invalid session response. Please try again.')
+    }
+    if (current.userId && current.userId !== refreshed.user.id) throw sessionChanged()
+    current.accessToken = refreshed.accessToken
+    current.userId = refreshed.user.id
+    return refreshed
   }).catch(error => {
-    if (error instanceof ApiError) throw error
+    if (error instanceof ApiError) {
+      if (error.status === 401 && current === session && current.userId) {
+        setAccessToken(null)
+        window.dispatchEvent(new Event('techstock:session-expired'))
+      }
+      throw error
+    }
     throw new ApiError(0, 'Cannot connect to the TechStock API. Check that the backend and MySQL are running.')
-  }).finally(() => { refreshPromise = null })
-  return refreshPromise
+  }).finally(() => { current.refreshPromise = null })
+  return current.refreshPromise
 }
 
 export async function apiRequest(path, { method = 'GET', body, params, retry = true, responseType = 'json', timeoutMs } = {}) {
   const query = params ? `?${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value !== null && value !== undefined)).toString()}` : ''
+  const current = session
+  const { accessToken, userId } = current
   const headers = { ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }
   if (body !== undefined && !(body instanceof FormData)) headers['Content-Type'] = 'application/json'
   let response
@@ -72,14 +91,11 @@ export async function apiRequest(path, { method = 'GET', body, params, retry = t
     if (error instanceof ApiError) throw error
     throw new ApiError(0, 'Cannot connect to the TechStock API. Check that the backend and MySQL are running.')
   }
-  if (response.status === 401 && retry && !path.startsWith('/auth/')) {
-    try { await refreshSession(); return apiRequest(path, { method, body, params, retry: false, responseType, timeoutMs }) }
-    catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401) throw error
-      accessToken = null
-      window.dispatchEvent(new Event('techstock:session-expired'))
-      throw new ApiError(401, 'Session expired. Please sign in again.')
-    }
+  if (response.status === 401 && retry && userId && !path.startsWith('/auth/')) {
+    if (current !== session) throw sessionChanged()
+    await refreshSession()
+    if (current !== session) throw sessionChanged()
+    return apiRequest(path, { method, body, params, retry: false, responseType, timeoutMs })
   }
   if (response.ok && responseType === 'blob') return response.blob()
   if (response.status === 204) return null

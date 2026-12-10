@@ -59,7 +59,7 @@ export async function fetchReportRows(type, filters, data) {
   }))
   if (type === 'Warranty Report') return rows.map(item => ({
     Serial: item.serialNumber, Product: item.product.name, Supplier: item.supplier?.companyName || '',
-    'Warranty Start': date(item.warrantyStart), 'Warranty End': date(item.warrantyEnd),
+    'Warranty Start': date(item.warrantyStart), 'Warranty End': item.lifetimeWarranty ? 'Lifetime' : date(item.warrantyEnd),
     Status: title(item.warrantyStatus)
   }))
   return rows.map(item => ({

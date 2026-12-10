@@ -3,7 +3,7 @@ import { reportSessionPublicIp } from './sessionNetworkService.js'
 
 export async function login(email, password, remember = false) {
   const result = await apiRequest('/auth/login', { method: 'POST', body: { email, password, remember } })
-  setAccessToken(result.data.accessToken)
+  setAccessToken(result.data.accessToken, result.data.user?.id)
   reportSessionPublicIp(result.data.sessionId).catch(() => { /* Optional metadata; Sessions provides status and retry. */ })
   return result.data.user
 }

@@ -26,7 +26,7 @@ Reviewed: 2026-10-01 (Asia/Manila), against the original advanced-features reque
 | 14 | Preventive maintenance | Implemented; exact scheduled occurrences, completion/cost and recorded browser acceptance verified |
 | 15 | Warranty claims | Implemented; source evidence, decisions, stale/conflicting actions and recorded browser acceptance verified |
 | 16 | Document attachments | Implemented for all twelve requested record types; backend/build checks pass; browser acceptance pending |
-| 17 | CSV / Excel imports | Implemented as UTF-8 CSV for all five types, including transaction/preview/confirmation/rejected rows; browser acceptance pending. Export Excel worksheets to CSV |
+| 17 | CSV / Excel imports | Implemented UTF-8 CSV and native .xlsx imports for all five types with scoped previews, confirmation and rejected-row reports |
 | 18 | Reporting enhancements | Implemented; 23 scoped reports, owned configurations, exact money and one-page exports verified; browser acceptance pending |
 | 19 | Detailed audit diff | Implemented; safe before/after fields and historical warehouse scope verified; browser acceptance pending |
 | 20 | Notification preferences | Implemented; backend in-app preferences and delivery gates verified; browser acceptance pending |
