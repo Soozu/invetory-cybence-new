@@ -110,11 +110,11 @@ export function InventoryProvider({ children }) {
     trackSerialNumbers: Boolean(product.serialTracking),
     image: await productsApi.uploadProductImage(product.image)
   })
-  const saveProduct = product => run(async () => {
+  const saveProduct = (product, { propagateError = false } = {}) => run(async () => {
     const payload = await productPayload(product)
     const response = product.id ? await productsApi.updateProduct(product.id, payload) : await productsApi.createProduct(payload)
     return response.data.id
-  }, product.id ? 'Product updated.' : 'Product created.')
+  }, product.id ? 'Product updated.' : 'Product created.', propagateError)
   const archiveProduct = id => {
     const reactivate = data.products.find(product => product.id === id)?.inactive
     return run(() => reactivate ? productsApi.updateProduct(id, { status: 'ACTIVE' }) : productsApi.archiveProduct(id),

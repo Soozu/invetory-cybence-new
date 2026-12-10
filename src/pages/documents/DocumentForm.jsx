@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Package, Plus, Save, Trash2 } from 'lucide-react'
+import Can from '../../components/Can.jsx'
 import { Button, Card, IconButton, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
 import { DocumentError } from './DocumentActions.jsx'
+import DocumentProductDialog from './DocumentProductDialog.jsx'
 import { amount, BILLING, DELIVERY, QUOTE, documentList, itemTotal, labels, maxItems, trackingPath, trackingRequest, useTrackingResource } from './documentTracking.js'
 
 const unitPlurals = { pc: 'pcs', lot: 'lots', box: 'boxes' }
@@ -12,11 +14,14 @@ const fieldClass = 'field h-[42px] min-w-0'
 const labelClass = 'mb-1.5 block text-xs font-semibold'
 const growingFieldClass = 'field min-h-[42px] min-w-0 whitespace-pre-wrap [grid-area:1/1] [overflow-wrap:anywhere]'
 
-function editableItem(item) {
-  const savedUnit = item.unit ?? ''
+function editableUnit(savedUnit = '') {
   const normalized = savedUnit.trim().toLowerCase()
   const unit = unitChoices.find(choice => choice === normalized || unitPlurals[choice] === normalized) ?? 'other'
-  return { ...item, key: crypto.randomUUID(), unit, customUnit: unit === 'other' ? savedUnit : '' }
+  return { unit, customUnit: unit === 'other' ? savedUnit : '' }
+}
+
+function editableItem(item) {
+  return { ...item, ...editableUnit(item.unit ?? ''), key: crypto.randomUUID() }
 }
 
 function unitLabel(unit, quantity) {
@@ -50,7 +55,10 @@ function DocumentEditor({ record, client, initialType }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [moveStatus, setMoveStatus] = useState('')
+  const [productItemKey, setProductItemKey] = useState(null)
   const movedButton = useRef(null)
+  const productButton = useRef(null)
+  const productItem = items.find(item => item.key === productItemKey)
   const billing = fields.type === BILLING
   const quote = fields.type === QUOTE
   const priced = billing || quote
@@ -71,6 +79,17 @@ function DocumentEditor({ record, client, initialType }) {
   function change(field, value) { setFields(previous => ({ ...previous, [field]: value })) }
   function changeItem(key, field, value) {
     setItems(previous => previous.map(item => item.key === key ? { ...item, [field]: value } : item))
+  }
+
+  function applyProduct(product, created) {
+    const unit = product.unit?.trim()
+    const unitFields = unit ? editableUnit(unit.length <= 16 ? unit : '') : {}
+    setItems(previous => previous.map(item => item.key === productItemKey ? {
+      ...item,
+      ...unitFields,
+      description: created && item.description.trim() ? item.description : product.name,
+    } : item))
+    setProductItemKey(null)
   }
 
   function moveItem(index, offset, button) {
@@ -161,9 +180,15 @@ function DocumentEditor({ record, client, initialType }) {
               const quantityField = priced ? 'unitPrice' : 'received'
 
               return <li key={item.key} className="px-4 pb-4 pt-2 sm:px-5">
-                <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold tabular-nums">Item {position}</h3>
-                  <div className="flex shrink-0 gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Can permission="products.VIEW">
+                      <Button type="button" variant="secondary" size="sm" icon={Package} aria-label={`Choose product for item ${position}`} onClick={event => {
+                        productButton.current = event.currentTarget
+                        setProductItemKey(item.key)
+                      }}>Choose product</Button>
+                    </Can>
                     <IconButton type="button" icon={ArrowUp} label={`Move item ${position} up`} aria-disabled={index === 0}
                       className="aria-disabled:opacity-40" onClick={event => moveItem(index, -1, event.currentTarget)} />
                     <IconButton type="button" icon={ArrowDown} label={`Move item ${position} down`} aria-disabled={position === items.length}
@@ -232,6 +257,16 @@ function DocumentEditor({ record, client, initialType }) {
           : fields.type === DELIVERY ? 'Save receipt and create billing draft' : `Save ${labels[fields.type].toLowerCase()}`}</Button>
       </div>
     </form>
+    {productItem && <DocumentProductDialog
+      description={productItem.description}
+      unit={(productItem.unit === 'other' ? productItem.customUnit.trim() : unitPlurals[productItem.unit]) || 'pcs'}
+      onChoose={applyProduct}
+      onClose={() => setProductItemKey(null)}
+      onCloseAutoFocus={event => {
+        event.preventDefault()
+        productButton.current?.focus()
+      }}
+    />}
   </>
 }
 
