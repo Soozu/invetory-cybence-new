@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowDownToLine, ArrowLeft, FileSpreadsheet, FileText } from 'lucide-react'
 import { Badge, Button, Card, LoadingSkeleton, Modal, PageHeader } from '../../components/ui.jsx'
 import { DocumentActions, DocumentError } from './DocumentActions.jsx'
@@ -68,6 +68,7 @@ function LineItems({ record }) {
 export default function DocumentDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { state } = useLocation()
   const resource = useTrackingResource(`/documents/${id}`)
   const [preview, setPreview] = useState(null)
   const [pending, setPending] = useState('')
@@ -76,15 +77,17 @@ export default function DocumentDetail() {
   if (resource.error) return <DocumentError message={resource.error} onRetry={resource.reload} />
   const record = resource.data.data
   const quote = record.type === QUOTE
-  const list = documentList(record.type)
+  const list = state?.documentList || documentList(record.type)
+  const listState = state?.folderList ? { folderList: state.folderList } : undefined
+  const listLabel = list.startsWith('/documents/clients/') ? 'Client folder' : quote && !state?.documentList ? 'Quotes' : 'Documents'
   const documentLabel = [labels[record.type], record.number].filter(Boolean).join(' ')
   const subtitle = [record.name && documentLabel, record.imported && 'Record from a client workbook'].filter(Boolean).join(' · ')
   const details = record.details ?? {}
   const metadata = [
     ['Date', documentDate(record)], ['Customer ID', record.customerId],
     ['RFQ', record.rfqNumber || (quote ? '' : record.reference)],
-    ['Delivery receipt', record.sourceDelivery && <Link to={`/documents/${record.sourceDelivery.id}`} className="text-brand-600 hover:underline">{record.sourceDelivery.number || 'Open receipt'}</Link>],
-    ['Billing statement', record.billingStatement && <Link to={`/documents/${record.billingStatement.id}`} className="text-brand-600 hover:underline">{record.billingStatement.number || 'Open statement'}</Link>],
+    ['Delivery receipt', record.sourceDelivery && <Link to={`/documents/${record.sourceDelivery.id}`} state={state} className="text-brand-600 hover:underline">{record.sourceDelivery.number || 'Open receipt'}</Link>],
+    ['Billing statement', record.billingStatement && <Link to={`/documents/${record.billingStatement.id}`} state={state} className="text-brand-600 hover:underline">{record.billingStatement.number || 'Open statement'}</Link>],
     ['Workbook', record.sourceWorkbook], ['Worksheet', record.sourceSheet],
     ...(!record.imported ? [['Company signature', details.includeSignature ? 'E-sign' : 'No e-sign']] : []),
     ...(quote ? [
@@ -102,26 +105,26 @@ export default function DocumentDetail() {
   }
 
   return <>
-    <Link to={list} className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />{quote ? 'Quotes' : 'Documents'}</Link>
+    <Link to={list} state={listState} className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />{listLabel}</Link>
     <PageHeader title={<span className="[overflow-wrap:anywhere]">{record.name || documentLabel}</span>}
       subtitle={subtitle}
       actions={<>
         {record.archivedAt && <Badge>Archived</Badge>}
         {record.draft ? <>
           <Badge tone="warning">Draft</Badge>
-          <Button onClick={() => navigate(`/documents/${id}/edit`)}>Continue billing</Button>
+          <Button onClick={() => navigate(`/documents/${id}/edit`, { state })}>Continue billing</Button>
         </> : <>
           <Button variant="secondary" icon={FileText} loading={pending === 'pdf'} disabled={Boolean(pending)} onClick={() => openPreview('pdf')}>Preview PDF</Button>
           <Button variant="secondary" icon={FileSpreadsheet} loading={pending === 'excel'} disabled={Boolean(pending)} onClick={() => openPreview('excel')}>Preview Excel</Button>
         </>}
-        <DocumentActions detail record={record} onChanged={resource.reload} onDeleted={() => navigate(list)} />
+        <DocumentActions detail record={record} onChanged={resource.reload} onDeleted={() => navigate(list, { state: listState })} navigationState={state} />
       </>} />
     {record.draft && <p className="mb-4 text-sm subtle">Enter a unit price for every item to export this statement.</p>}
     {error && <div className="mb-4"><DocumentError message={error} /></div>}
     <div className="mb-5 grid gap-4 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
       <Card className="px-5 py-4">
         <h2 className="mb-3 font-display text-base font-bold">Client</h2>
-        <Link to={`/documents/clients/${record.clientId}`} className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-500">{record.clientName}</Link>
+        <Link to={`/documents/clients/${record.clientId}`} state={listState} className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-500">{record.clientName}</Link>
         {record.clientAddress && <p className="mt-2 whitespace-pre-line text-sm subtle">{record.clientAddress}</p>}
       </Card>
       <Card className="px-5 py-4">

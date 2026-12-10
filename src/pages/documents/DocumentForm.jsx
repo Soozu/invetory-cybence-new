@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowLeft, ArrowUp, Package, Plus, Save, Trash2 } from 'lucide-react'
 import Can from '../../components/Can.jsx'
 import { Button, Card, IconButton, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
@@ -42,6 +42,7 @@ function GrowingTextarea({ value, ...props }) {
 
 function DocumentEditor({ record, client, initialType }) {
   const navigate = useNavigate()
+  const { state } = useLocation()
   const [fields, setFields] = useState(() => ({
     type: record?.type || initialType, date: record?.date ?? '',
     name: record?.name ?? '',
@@ -68,8 +69,9 @@ function DocumentEditor({ record, client, initialType }) {
   const total = priced && !missingPrices ? items.reduce((sum, item) => sum + (itemTotal(item) ?? 0n), 0n) : null
   const clients = useTrackingResource(trackingPath('/clients', { q: fields.clientName }))
   const options = clients.data?.data || []
-  const back = record ? `/documents/${record.id}` : client ? `/documents/clients/${client.id}` : documentList(fields.type)
-  const backLabel = record ? 'Document' : client ? 'Client history' : quote ? 'Quotes' : 'Documents'
+  const back = record ? `/documents/${record.id}` : state?.documentList || (client ? `/documents/clients/${client.id}` : documentList(fields.type))
+  const backState = record ? state : state?.folderList ? { folderList: state.folderList } : undefined
+  const backLabel = record ? 'Document' : client ? 'Client folder' : quote && !state?.documentList ? 'Quotes' : 'Documents'
 
   useLayoutEffect(() => {
     movedButton.current?.focus()
@@ -128,13 +130,13 @@ function DocumentEditor({ record, client, initialType }) {
       }
       const { data } = await trackingRequest(path, { method: record ? 'PUT' : 'POST', body })
       const billingEdit = !record && data.billingStatement ? `/documents/${data.billingStatement.id}/edit` : null
-      navigate(billingEdit || `/documents/${data.id}`, { replace: true })
+      navigate(billingEdit || `/documents/${data.id}`, { replace: true, state })
     } catch (failure) { setError(failure.message) }
     finally { setBusy(false) }
   }
 
   return <>
-    <Link to={back} className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />{backLabel}</Link>
+    <Link to={back} state={backState} className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />{backLabel}</Link>
     <PageHeader title={record ? `Edit ${labels[record.type].toLowerCase()}` : `New ${labels[fields.type].toLowerCase()}`} />
     {(record?.sourceDelivery || draft) && <div className="mb-4 space-y-1 text-sm subtle">
       {record?.sourceDelivery && <p>Copied from <Link className="font-semibold text-brand-600 hover:underline" to={`/documents/${record.sourceDelivery.id}`}>
@@ -252,7 +254,7 @@ function DocumentEditor({ record, client, initialType }) {
         </Card>
       </fieldset>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" type="button" onClick={() => navigate(back)} disabled={busy}>Cancel</Button>
+        <Button variant="secondary" type="button" onClick={() => navigate(back, { state: backState })} disabled={busy}>Cancel</Button>
         <Button type="submit" icon={Save} loading={busy}>{draft ? missingPrices ? 'Save draft' : 'Save billing statement' : record ? 'Save changes'
           : fields.type === DELIVERY ? 'Save receipt and create billing draft' : `Save ${labels[fields.type].toLowerCase()}`}</Button>
       </div>

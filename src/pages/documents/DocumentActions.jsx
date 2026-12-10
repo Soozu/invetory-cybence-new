@@ -17,18 +17,19 @@ const mutations = {
   delete: { title: 'Delete document', message: 'This permanently deletes the document and its item rows.', label: 'Delete' },
 }
 
-export function DocumentActions({ record, onChanged, onDeleted, detail = false }) {
+export function DocumentActions({ record, onChanged, onDeleted, detail = false, navigationState }) {
   const navigate = useNavigate()
   const [action, setAction] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const path = `/documents/${record.id}`
-  const items = detail ? [] : [{ label: 'Open document', icon: FileText, onSelect: () => navigate(path) }]
-  if (record.imported) return detail ? null : <Button size="sm" variant="secondary" onClick={() => navigate(path)}>Open</Button>
+  const open = () => navigate(path, { state: navigationState })
+  const items = detail ? [] : [{ label: 'Open document', icon: FileText, onSelect: open }]
+  if (record.imported) return detail ? null : <Button size="sm" variant="secondary" onClick={open}>Open</Button>
 
   function choose(value) { setError(''); setAction(value) }
   items.push(
-    { label: 'Edit', icon: Pencil, onSelect: () => navigate(`${path}/edit`) },
+    { label: 'Edit', icon: Pencil, onSelect: () => navigate(`${path}/edit`, { state: navigationState }) },
     record.archivedAt ? { label: 'Restore', icon: ArchiveRestore, onSelect: () => choose('restore') }
       : { label: 'Archive', icon: Archive, onSelect: () => choose('archive') },
     { separator: true },

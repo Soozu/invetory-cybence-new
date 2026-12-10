@@ -12,7 +12,7 @@ import { ActionMenu, Button, IconButton, LoadingSkeleton, Modal, Toast } from '.
 export const navigation = [
   {label:'Overview',items:[{label:'Dashboard',path:'/',icon:LayoutDashboard}]},
   {label:'Inventory',items:[{label:'Products',path:'/products',icon:Package},{label:'Categories',path:'/categories',icon:FolderTree},{label:'Brands',path:'/brands',icon:Tags},{label:'Stock Management',path:'/inventory/stock',icon:Boxes},{label:'Stock Conditions',path:'/inventory/conditions',icon:ShieldCheck},{label:'Stock Counts',path:'/inventory/stock-counts',icon:ClipboardList},{label:'Reservations',path:'/inventory/reservations',icon:PackageCheck},{label:'Scan & Labels',path:'/inventory/scanner',icon:Search},{label:'Serial Numbers',path:'/inventory/serial-numbers',icon:HardDrive},{label:'Warehouses',path:'/warehouses',icon:Warehouse},{label:'Stock Transfers',path:'/inventory/transfers',icon:ArrowLeftRight}]},
-  {label:'Document Tracking',items:[{label:'Documents',path:'/documents',icon:FileText},{label:'Clients',path:'/documents/clients',icon:Users}]},
+  {label:'Document Tracking',items:[{label:'Documents',path:'/documents',icon:FileText}]},
   {label:'Procurement Management',items:[
     {label:'Procurement Overview',path:'/procurement/overview',icon:LayoutDashboard},
     {label:'Client Projects',path:'/procurement/projects',icon:ClipboardList},
