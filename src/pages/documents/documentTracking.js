@@ -3,9 +3,13 @@ import { apiRequest } from '../../lib/api.js'
 import { pesoAmount } from '../../lib/format.js'
 
 export const DELIVERY = 'DELIVERY_RECEIPT'
+export const ACKNOWLEDGEMENT = 'ACKNOWLEDGEMENT_RECEIPT'
 export const BILLING = 'BILLING_STATEMENT'
 export const QUOTE = 'SALES_QUOTE'
-export const labels = { [DELIVERY]: 'Delivery receipt', [BILLING]: 'Billing statement', [QUOTE]: 'Quote' }
+export const labels = {
+  [DELIVERY]: 'Delivery receipt', [ACKNOWLEDGEMENT]: 'Acknowledgement receipt', [BILLING]: 'Billing statement', [QUOTE]: 'Quote',
+}
+const prefixes = { [DELIVERY]: 'DR', [ACKNOWLEDGEMENT]: 'AR', [BILLING]: 'BL', [QUOTE]: 'QUOTE' }
 export const documentList = type => trackingPath('/documents', { type: type === QUOTE ? QUOTE : '' })
 export const maxItems = 100
 export const documentNumberPattern = String.raw`[A-Za-z0-9][A-Za-z0-9._\/\-]{0,19}`
@@ -65,7 +69,7 @@ export async function getExport(record, format) {
   if (format === 'pdf') {
     const blob = await trackingRequest(path, { responseType: 'blob', timeoutMs: 125_000 })
     const reference = [record.number, record.sourceSheet].filter(Boolean).join('-') || 'document'
-    const prefix = record.type === QUOTE ? 'QUOTE' : record.type === BILLING ? 'BL' : 'DR'
+    const prefix = prefixes[record.type]
     const name = reference.startsWith(`${prefix}-`) ? reference : `${prefix}-${reference}`
     return { blob, filename: `${name.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf` }
   }

@@ -4,11 +4,13 @@ import { ArrowLeft, ArrowUpRight, FileSignature, FileText, Plus, Search, Users }
 import ServerTable from '../../components/ServerTable.jsx'
 import { Badge, Button, Card, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
 import { DocumentActions, DocumentError } from './DocumentActions.jsx'
-import { amount, BILLING, DELIVERY, QUOTE, documentDate, labels, trackingPath, useTrackingResource } from './documentTracking.js'
+import { ACKNOWLEDGEMENT, amount, BILLING, DELIVERY, QUOTE, documentDate, labels, trackingPath, useTrackingResource } from './documentTracking.js'
 
 const recordLink = 'font-semibold text-brand-600 hover:underline dark:text-brand-500'
 
-const pluralLabels = { [DELIVERY]: 'Delivery receipts', [BILLING]: 'Billing statements', [QUOTE]: 'Quotes' }
+const pluralLabels = {
+  [DELIVERY]: 'Delivery receipts', [ACKNOWLEDGEMENT]: 'Acknowledgement receipts', [BILLING]: 'Billing statements', [QUOTE]: 'Quotes',
+}
 
 function BillingLink({ statement }) {
   return <Link to={`/documents/${statement.id}`} className={`${recordLink} whitespace-nowrap`}>{statement.number || 'Open statement'}</Link>

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react'
 import { Button, Card, IconButton, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
 import { DocumentError } from './DocumentActions.jsx'
-import { amount, BILLING, DELIVERY, QUOTE, documentList, documentNumberPattern, itemTotal, labels, maxItems, trackingPath, trackingRequest, useTrackingResource } from './documentTracking.js'
+import { ACKNOWLEDGEMENT, amount, BILLING, DELIVERY, QUOTE, documentList, documentNumberPattern, itemTotal, labels, maxItems, trackingPath, trackingRequest, useTrackingResource } from './documentTracking.js'
 
 const emptyItem = () => ({ key: crypto.randomUUID(), description: '', unit: 'pcs', quantity: '', received: '', remarks: '', unitPrice: '' })
 const today = () => {
@@ -18,7 +18,8 @@ function Input({ label, children }) {
 function DocumentEditor({ record, client, initialType }) {
   const navigate = useNavigate()
   const [fields, setFields] = useState(() => ({
-    type: record?.type || initialType, number: record?.number || '', date: record?.date || today(),
+    type: record?.type || initialType, number: record?.number || '',
+    date: (record?.type || initialType) === ACKNOWLEDGEMENT ? record?.date ?? '' : record?.date || today(),
     clientName: record?.clientName || client?.name || '', clientAddress: (record?.clientAddress || client?.address || '').replace(/\s+/g, ' '),
     customerId: record?.customerId || '', rfqNumber: record?.rfqNumber || '',
   }))
@@ -28,6 +29,7 @@ function DocumentEditor({ record, client, initialType }) {
   const [requestId] = useState(() => crypto.randomUUID())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const acknowledgement = fields.type === ACKNOWLEDGEMENT
   const billing = fields.type === BILLING
   const quote = fields.type === QUOTE
   const priced = billing || quote
@@ -85,12 +87,11 @@ function DocumentEditor({ record, client, initialType }) {
           <h2 className="mb-4 font-display text-base font-bold">Document details</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Input label="Document type"><select className="field w-full" value={fields.type} disabled={Boolean(record)} onChange={event => change('type', event.target.value)}>
-              <option value={DELIVERY}>Delivery receipt</option><option value={BILLING}>Billing statement</option>
-              <option value={QUOTE}>Quote</option>
+              {Object.entries(labels).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
             </select></Input>
             {quote ? <Input label="Quote number"><input className="field w-full" value={fields.number} onChange={event => change('number', event.target.value)} required maxLength={20} pattern={documentNumberPattern} /></Input>
               : <Input label="Document ID"><input className="field w-full" value={fields.number} readOnly placeholder="Assigned when saved" /></Input>}
-            <Input label="Date"><input className="field w-full" type="date" value={fields.date} onChange={event => change('date', event.target.value)} min="1901-01-01" max="9999-12-31" required /></Input>
+            <Input label={acknowledgement ? 'Date (optional)' : 'Date'}><input className="field w-full" type="date" value={fields.date} onChange={event => change('date', event.target.value)} min="1901-01-01" max="9999-12-31" required={!acknowledgement} /></Input>
             {quote ? <Input label="Customer ID"><input className="field w-full" value={fields.customerId} onChange={event => change('customerId', event.target.value)} maxLength={20} /></Input>
               : <Input label="Customer ID"><input className="field w-full" value={customerId} readOnly placeholder="Assigned when saved" /></Input>}
             <Input label="Client name"><input className="field w-full" list="document-client-names" value={fields.clientName} onChange={event => chooseClient(event.target.value)} required maxLength={120} />
@@ -136,7 +137,7 @@ function DocumentEditor({ record, client, initialType }) {
       <div className="flex justify-end gap-2">
         <Button variant="secondary" type="button" onClick={() => navigate(back)} disabled={busy}>Cancel</Button>
         <Button type="submit" icon={Save} loading={busy}>{draft ? missingPrices ? 'Save draft' : 'Save billing statement' : record ? 'Save changes'
-          : quote ? 'Save quote' : billing ? 'Save billing statement' : 'Save receipt and create billing draft'}</Button>
+          : fields.type === DELIVERY ? 'Save receipt and create billing draft' : `Save ${labels[fields.type].toLowerCase()}`}</Button>
       </div>
     </form>
   </>
@@ -152,6 +153,6 @@ export default function DocumentForm() {
   if (resource.error) return <DocumentError message={resource.error} onRetry={resource.reload} />
   const record = id ? resource.data.data : null
   if (record?.imported) return <DocumentError message="This record comes from a historical workbook." />
-  const initialType = requestedType === BILLING || requestedType === QUOTE ? requestedType : DELIVERY
+  const initialType = Object.hasOwn(labels, requestedType) ? requestedType : DELIVERY
   return <DocumentEditor key={id ?? `${clientId}-${initialType}`} record={record} client={id ? null : resource.data?.data} initialType={initialType} />
 }
