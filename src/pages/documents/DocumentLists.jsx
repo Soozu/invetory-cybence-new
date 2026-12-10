@@ -25,16 +25,22 @@ function DocumentStatus({ record }) {
 function documentColumns(showClient, reload) {
   const wideOnly = 'hidden md:table-cell'
   return [
-    { key: 'number', label: 'Document ID', render: row => <div className="min-w-24 md:min-w-32">
-      <Link to={`/documents/${row.id}`} className={recordLink}>{row.number || row.sourceSheet || labels[row.type]}</Link>
-      <div className="mt-1 text-xs subtle">{labels[row.type]}</div>
-      {row.billingStatement && <div className="mt-1 text-xs"><span className="subtle">Billing </span><BillingLink statement={row.billingStatement} /></div>}
-      <div className="mt-1 space-y-1 text-xs md:hidden">
-        <div className="subtle">{documentDate(row)}</div>
-        {row.totalCents != null && <div className="tabular-nums">{amount(row.totalCents, row.currency)}</div>}
-        <DocumentStatus record={row} />
+    { key: 'number', label: 'Document', render: row => {
+      const reference = row.number || row.sourceSheet
+      const typeLabel = labels[row.type]
+      return <div className="min-w-24 [overflow-wrap:anywhere] md:min-w-32">
+        <Link to={`/documents/${row.id}`} className={recordLink}>{row.name || reference || typeLabel}</Link>
+        {(row.name || reference) && <div className="mt-1 text-xs subtle">
+          {row.name && reference ? `${typeLabel} · ${reference}` : typeLabel}
+        </div>}
+        {row.billingStatement && <div className="mt-1 text-xs"><span className="subtle">Billing </span><BillingLink statement={row.billingStatement} /></div>}
+        <div className="mt-1 space-y-1 text-xs md:hidden">
+          <div className="subtle">{documentDate(row)}</div>
+          {row.totalCents != null && <div className="tabular-nums">{amount(row.totalCents, row.currency)}</div>}
+          <DocumentStatus record={row} />
+        </div>
       </div>
-    </div> },
+    } },
     ...(showClient ? [{ key: 'client', label: 'Client', render: row => <div className="min-w-24 break-words md:min-w-28">
       <Link to={`/documents/clients/${row.clientId}`} className={recordLink}>{row.clientName}</Link>
       {row.customerId && <div className="mt-1 text-xs subtle">{row.customerId}</div>}
@@ -77,7 +83,7 @@ function DocumentFilters({ q, view, type, onChange }) {
   const typeId = useId()
   const statusId = useId()
   return <Card className="mb-5 flex flex-wrap items-end gap-3 px-4 py-3 sm:px-5">
-    <SearchField label="Search documents" value={q} onChange={value => onChange('q', value)} placeholder="Document ID, customer ID, or client" />
+    <SearchField label="Search documents" value={q} onChange={value => onChange('q', value)} placeholder="Document name, ID, or client" />
     <div>
       <label htmlFor={typeId} className="mb-1.5 block text-xs font-semibold">Document type</label>
       <select id={typeId} className="field min-w-36" value={type} onChange={event => onChange('type', event.target.value)}>

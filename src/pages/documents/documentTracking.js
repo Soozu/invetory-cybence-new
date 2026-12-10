@@ -12,7 +12,6 @@ export const labels = {
 const prefixes = { [DELIVERY]: 'DR', [ACKNOWLEDGEMENT]: 'AR', [BILLING]: 'BL', [QUOTE]: 'QUOTE' }
 export const documentList = type => trackingPath('/documents', { type: type === QUOTE ? QUOTE : '' })
 export const maxItems = 100
-export const documentNumberPattern = String.raw`[A-Za-z0-9][A-Za-z0-9._\/\-]{0,19}`
 export function amount(cents, currency = 'PHP') {
   if (cents == null) return '—'
   const units = Number(cents) / 100

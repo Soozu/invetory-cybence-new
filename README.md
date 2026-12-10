@@ -46,11 +46,11 @@ npm ci
 npm run dev
 ```
 
-The frontend uses `http://localhost:5000/api` by default. To change it, copy `.env.example` to `.env` and set `VITE_API_URL`. This is a public build setting; never put database credentials or JWT secrets in a `VITE_` variable. Set the Vite origin in the backend's `FRONTEND_URL`, open the URL printed by Vite and sign in with your configured account.
+The frontend uses `http://localhost:5000/api` by default. To forward API and upload requests through Vite’s local proxy, set `VITE_API_URL=/api` in `.env`. For another API URL, copy `.env.example` to `.env` and update `VITE_API_URL`. This is a public build setting. Keep database credentials and JWT secrets out of `VITE_` variables. Set the Vite origin in the backend's `FRONTEND_URL`, open the URL printed by Vite and sign in with your configured account.
 
 ### Production domains
 
-The frontend address is `https://inventory.cybenceitsolutions.com`. The tracked `.env.production` sets `VITE_API_URL=https://techapi.cybenceitsolutions.com/api` for `npm run build`. Local `npm run dev` retains the localhost API setting. Hosting environment variables take priority over Vite env files; remove or update any old `VITE_API_URL` override when building. Rebuild after changing an API URL. See [Vite environment modes](https://vite.dev/guide/env-and-mode).
+The frontend address is `https://inventory.cybenceitsolutions.com`. The tracked `.env.production` sets `VITE_API_URL=https://techapi.cybenceitsolutions.com/api` for `npm run build`. Hosting environment variables take priority over Vite env files. Remove or update any old `VITE_API_URL` override when building. Rebuild after changing an API URL. See [Vite environment modes](https://vite.dev/guide/env-and-mode).
 
 The backend production configuration allows `https://inventory.cybenceitsolutions.com` in `FRONTEND_URL` and uses secure cookies. See the backend `.env.production.example`. Railway supplies private variables at runtime; follow the backend's [Railway backup and container setup](https://github.com/Soozu/inventory-cybence-backend/blob/main/docs/railway-backups.md). `npm run start:production` is for hosts with a private `.env.production` file, which is excluded from the deployment image.
 

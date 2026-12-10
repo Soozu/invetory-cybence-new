@@ -24,6 +24,15 @@ button:disabled { cursor:not-allowed; opacity:.55; }
   .subtle { color:var(--muted); }
   .divider { border-color:var(--border); }
   .table-head { background:var(--surface-muted); color:var(--muted); }
+  .document-line-items { container: document-items / inline-size; }
+  .document-item-fields { @apply grid min-w-0 grid-cols-2 items-start gap-3; }
+  .document-item-description { @apply col-span-2; }
+  @container document-items (min-width: 44rem) {
+    .document-item-fields {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 2fr);
+    }
+    .document-item-description { grid-column: auto; }
+  }
   .table-row { border-color:var(--border); }
   .table-row:hover { background:var(--surface-muted); }
 }

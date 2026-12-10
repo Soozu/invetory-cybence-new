@@ -33,20 +33,35 @@ function LineItems({ record }) {
   const totalLabel = quote ? 'Quote total' : record.imported ? 'Recorded total' : 'Total amount due'
   return <Card className="overflow-hidden">
     <div className="border-b divider px-5 py-4"><h2 className="font-display text-base font-bold">Line items</h2></div>
-    <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-[13px]">
-      <thead className="table-head"><tr>{columns.map(label => <th key={label} scope="col" className="px-4 py-3 text-xs font-bold">{label}</th>)}</tr></thead>
-      <tbody>{record.items.map((item, index) => <tr key={index} className="table-row border-t align-top">
-        <td className="w-1/2 whitespace-pre-wrap px-4 py-3 font-medium">{item.description}</td>
-        <td className="px-4 py-3">{item.unit || '—'}</td><td className="px-4 py-3 tabular-nums">{item.quantity || '—'}</td>
-        {priced ? <>
-          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{item.unitPrice ? (record.imported ? item.unitPrice : format(Math.round(Number(item.unitPrice) * 100))) : '—'}</td>
-          <td className="whitespace-nowrap px-4 py-3 tabular-nums">{record.imported ? item.amount || '—' : format(itemTotal(item))}</td>
-        </> : <>
-          <td className="px-4 py-3 tabular-nums">{item.received || '—'}</td><td className="whitespace-pre-wrap px-4 py-3">{item.remarks || '—'}</td>
-        </>}
-      </tr>)}</tbody>
-    </table></div>
-    {priced && <div className="flex justify-between border-t divider px-5 py-4 font-semibold"><span>{totalLabel}</span><span className="tabular-nums">{format(record.totalCents)}</span></div>}
+    <div role="region" aria-label="Line items table" tabIndex={0} className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500">
+      <table className="w-full min-w-[640px] table-fixed text-left text-[13px] [overflow-wrap:anywhere]">
+        <colgroup>
+          <col className="w-14" />
+          <col />
+          <col className="w-20" />
+          <col className="w-20" />
+          <col className={priced ? 'w-32' : 'w-24'} />
+          <col className={priced ? 'w-36' : 'w-40'} />
+        </colgroup>
+        <thead className="table-head"><tr>
+          <th scope="col" aria-label="Item number" className="px-4 py-3 text-xs font-bold">No.</th>
+          {columns.map(label => <th key={label} scope="col" className="px-4 py-3 text-xs font-bold">{label}</th>)}
+        </tr></thead>
+        <tbody>{record.items.map((item, index) => <tr key={index} className="table-row border-t align-top">
+          <th scope="row" className="px-4 py-3 font-semibold tabular-nums">{index + 1}</th>
+          <td className="whitespace-pre-wrap px-4 py-3 font-medium">{item.description}</td>
+          <td className="px-4 py-3">{item.unit || '—'}</td><td className="px-4 py-3 tabular-nums">{item.quantity || '—'}</td>
+          {priced ? <>
+            <td className="px-4 py-3 tabular-nums">{item.unitPrice ? (record.imported ? item.unitPrice : format(Math.round(Number(item.unitPrice) * 100))) : '—'}</td>
+            <td className="px-4 py-3 tabular-nums">{record.imported ? item.amount || '—' : format(itemTotal(item))}</td>
+          </> : <>
+            <td className="px-4 py-3 tabular-nums">{item.received || '—'}</td>
+            <td className="whitespace-pre-wrap px-4 py-3">{item.remarks || '—'}</td>
+          </>}
+        </tr>)}</tbody>
+      </table>
+    </div>
+    {priced && <div className="flex flex-wrap justify-between gap-2 border-t divider px-5 py-4 font-semibold"><span>{totalLabel}</span><span className="tabular-nums">{format(record.totalCents)}</span></div>}
   </Card>
 }
 
@@ -62,6 +77,8 @@ export default function DocumentDetail() {
   const record = resource.data.data
   const quote = record.type === QUOTE
   const list = documentList(record.type)
+  const documentLabel = [labels[record.type], record.number].filter(Boolean).join(' ')
+  const subtitle = [record.name && documentLabel, record.imported && 'Record from a client workbook'].filter(Boolean).join(' · ')
   const details = record.details ?? {}
   const metadata = [
     ['Date', documentDate(record)], ['Customer ID', record.customerId],
@@ -86,8 +103,8 @@ export default function DocumentDetail() {
 
   return <>
     <Link to={list} className="mb-4 inline-flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft aria-hidden="true" size={15} />{quote ? 'Quotes' : 'Documents'}</Link>
-    <PageHeader title={record.number ? `${labels[record.type]} ${record.number}` : labels[record.type]}
-      subtitle={record.imported ? 'Record from a client workbook' : undefined}
+    <PageHeader title={<span className="[overflow-wrap:anywhere]">{record.name || documentLabel}</span>}
+      subtitle={subtitle}
       actions={<>
         {record.archivedAt && <Badge>Archived</Badge>}
         {record.draft ? <>
@@ -101,7 +118,7 @@ export default function DocumentDetail() {
       </>} />
     {record.draft && <p className="mb-4 text-sm subtle">Enter a unit price for every item to export this statement.</p>}
     {error && <div className="mb-4"><DocumentError message={error} /></div>}
-    <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+    <div className="mb-5 grid gap-4 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
       <Card className="px-5 py-4">
         <h2 className="mb-3 font-display text-base font-bold">Client</h2>
         <Link to={`/documents/clients/${record.clientId}`} className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-500">{record.clientName}</Link>
@@ -110,14 +127,14 @@ export default function DocumentDetail() {
       <Card className="px-5 py-4">
         <h2 className="mb-3 font-display text-base font-bold">Document details</h2>
         <dl className="grid gap-4 text-sm sm:grid-cols-2">{metadata.filter(([, value]) => Boolean(value)).map(([label, value]) => <div key={label}>
-          <dt className="text-xs subtle">{label}</dt><dd className="mt-1 break-words font-medium">{value}</dd>
+          <dt className="text-xs subtle">{label}</dt><dd className="mt-1 font-medium">{value}</dd>
         </div>)}</dl>
       </Card>
     </div>
     <LineItems record={record} />
     {quote && details.notes && <Card className="mt-5 p-5">
       <h2 className="mb-3 font-display text-base font-bold">Quote notes</h2>
-      <p className="whitespace-pre-wrap text-sm">{details.notes}</p>
+      <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{details.notes}</p>
     </Card>}
     {preview && <ExportPreview preview={preview} close={() => setPreview(null)} />}
   </>
