@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowLeft, ArrowUp, Package, Plus, Save, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, FileText, ListOrdered, Package, Plus, Save, Trash2 } from 'lucide-react'
 import Can from '../../components/Can.jsx'
 import { Button, Card, IconButton, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
 import { DocumentError } from './DocumentActions.jsx'
@@ -10,6 +10,7 @@ import { amount, BILLING, DELIVERY, QUOTE, documentList, itemTotal, labels, maxI
 const unitPlurals = { pc: 'pcs', lot: 'lots', box: 'boxes' }
 const unitChoices = Object.keys(unitPlurals)
 const emptyItem = () => editableItem({ description: '', unit: 'pc', quantity: '', received: '', remarks: '', unitPrice: '' })
+const sectionIcon = 'grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400'
 const fieldClass = 'field h-[42px] min-w-0'
 const labelClass = 'mb-1.5 block text-xs font-semibold'
 const growingFieldClass = 'field min-h-[42px] min-w-0 whitespace-pre-wrap [grid-area:1/1] [overflow-wrap:anywhere]'
@@ -147,9 +148,11 @@ function DocumentEditor({ record, client, initialType }) {
     <form onSubmit={save} className="space-y-5">
       {error && <DocumentError message={error} />}
       <fieldset disabled={busy} className="min-w-0 space-y-5">
-        <Card className="p-5">
-          <h2 className="mb-4 font-display text-base font-bold">Document details</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="p-4 sm:p-5">
+          <h2 className="mb-5 flex items-center gap-3 font-display text-base font-bold">
+            <span className={sectionIcon}><FileText aria-hidden="true" size={18} /></span>Document details
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[1.25fr_1fr_1fr_1.15fr]">
             <Input label="Document type"><select className={fieldClass} value={fields.type} disabled={Boolean(record)} onChange={event => change('type', event.target.value)}>
               {Object.entries(labels).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
             </select></Input>
@@ -162,7 +165,7 @@ function DocumentEditor({ record, client, initialType }) {
             <Input label="Client name"><input className={fieldClass} list="document-client-names" value={fields.clientName} onChange={event => chooseClient(event.target.value)} required maxLength={120} />
               <datalist id="document-client-names">{options.map(option => <option key={option.id} value={option.name} />)}</datalist>
             </Input>
-            <Input label="Client address" className={priced ? 'lg:col-span-2' : 'lg:col-span-3'}>
+            <Input label="Client address" className={priced ? 'xl:col-span-2' : 'sm:col-span-2 xl:col-span-3'}>
               <GrowingTextarea aria-label="Client address" value={fields.clientAddress}
                 onChange={event => change('clientAddress', event.target.value.replace(/[\r\n]+/g, ' '))} maxLength={quote ? 240 : 180} />
             </Input>
@@ -171,11 +174,14 @@ function DocumentEditor({ record, client, initialType }) {
           </div>
         </Card>
         <Card className="overflow-hidden">
-          <div className="flex items-center justify-between gap-3 border-b divider px-4 py-4 sm:px-5"><h2 className="font-display text-base font-bold">Line items</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b divider p-4 sm:px-5">
+            <h2 className="flex items-center gap-3 font-display text-base font-bold">
+              <span className={sectionIcon}><ListOrdered aria-hidden="true" size={18} /></span>Line items
+            </h2>
             <Button type="button" variant="secondary" icon={Plus} disabled={items.length >= maxItems} onClick={() => setItems(previous => [...previous, emptyItem()])}>Add item</Button>
           </div>
           <p role="status" className="sr-only">{moveStatus}</p>
-          <ol aria-label="Line items" className="document-line-items divide-y divide-[var(--border)]">
+          <ol aria-label="Line items" className="[container:document-items/inline-size] divide-y divide-[var(--border)]">
             {items.map((item, index) => {
               const position = index + 1
               const quantityDetail = priced ? 'Unit price' : 'Received'
@@ -199,8 +205,8 @@ function DocumentEditor({ record, client, initialType }) {
                       className="disabled:opacity-40" onClick={() => setItems(previous => previous.filter(row => row.key !== item.key))} />
                   </div>
                 </div>
-                <div className="document-item-fields">
-                  <Input label="Description" className="document-item-description">
+                <div className="grid min-w-0 grid-cols-2 items-start gap-3 [@container_document-items_(min-width:44rem)]:grid-cols-[minmax(0,3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,2fr)]">
+                  <Input label="Description" className="col-span-2 [@container_document-items_(min-width:44rem)]:col-auto">
                     <GrowingTextarea aria-label={`Item ${position} description`} value={item.description}
                       onChange={event => changeItem(item.key, 'description', event.target.value)} maxLength={1500} required />
                   </Input>
@@ -237,9 +243,9 @@ function DocumentEditor({ record, client, initialType }) {
               </li>
             })}
           </ol>
-          {priced && <div className="flex justify-between border-t divider px-5 py-4 text-sm font-semibold"><span>{quote ? 'Quote total' : 'Total amount due'}</span><span className="tabular-nums">{amount(total, currency)}</span></div>}
+          {priced && <div className="flex flex-wrap items-center justify-between gap-2 border-t divider bg-[var(--surface-muted)] px-5 py-4 font-bold [overflow-wrap:anywhere]"><span>{quote ? 'Quote total' : 'Total amount due'}</span><span className="tabular-nums">{amount(total, currency)}</span></div>}
         </Card>
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <fieldset className="flex flex-wrap gap-x-6 gap-y-3">
             <legend className="mb-3 font-display text-base font-bold">Company signature</legend>
             <label className="inline-flex items-center gap-2 text-sm font-medium">
@@ -253,7 +259,7 @@ function DocumentEditor({ record, client, initialType }) {
           </fieldset>
         </Card>
       </fieldset>
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2 pb-2 max-sm:[&>button]:grow">
         <Button variant="secondary" type="button" onClick={() => navigate(back, { state: backState })} disabled={busy}>Cancel</Button>
         <Button type="submit" icon={Save} loading={busy}>{draft ? missingPrices ? 'Save draft' : 'Save billing statement' : record ? 'Save changes'
           : fields.type === DELIVERY ? 'Save receipt and create billing draft' : `Save ${labels[fields.type].toLowerCase()}`}</Button>
