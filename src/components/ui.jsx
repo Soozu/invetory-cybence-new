@@ -44,7 +44,14 @@ export function LoadingSkeleton({rows=5}) { return <Card className="overflow-hid
 export function Modal({open,onOpenChange,onCloseAutoFocus,title,description,children,footer,width='max-w-lg'}) { return <Dialog.Root open={open} onOpenChange={onOpenChange}><Dialog.Portal><Dialog.Overlay className="modal-overlay"/><Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className={`modal-content ${width}`}><div className="flex items-start justify-between gap-4 border-b divider p-4 [overflow-wrap:anywhere] sm:px-6 sm:py-5"><div><Dialog.Title className="font-display text-lg font-bold tracking-tight">{title}</Dialog.Title>{description&&<Dialog.Description className="mt-1 text-sm subtle">{description}</Dialog.Description>}</div><Dialog.Close asChild><IconButton icon={X} label="Close dialog" className="-mr-1 -mt-1"/></Dialog.Close></div><div className="p-4 sm:px-6 sm:py-5">{children}</div>{footer&&<div className="flex flex-wrap justify-end gap-2 border-t divider p-4 sm:px-6">{footer}</div>}</Dialog.Content></Dialog.Portal></Dialog.Root> }
 export function ActionMenu({items,trigger}) { return <Dropdown.Root><Dropdown.Trigger asChild>{trigger||<IconButton icon={Ellipsis} label="Open actions"/>}</Dropdown.Trigger><Dropdown.Portal><Dropdown.Content align="end" sideOffset={5} className="menu-content">{items.map((item,i)=>item.separator?<Dropdown.Separator key={i} className="my-1 h-px bg-[var(--border)]"/>:<Dropdown.Item key={item.label} disabled={item.disabled} className={`menu-item ${item.danger?'text-rose-600':''} ${item.disabled?'opacity-40':''}`} onSelect={item.onSelect}>{item.icon&&<item.icon size={15}/>}<span>{item.label}</span></Dropdown.Item>)}</Dropdown.Content></Dropdown.Portal></Dropdown.Root> }
 export function Tabs({items,active,onChange}) { return <div role="tablist" className="flex gap-1 overflow-x-auto border-b divider">{items.map(item=><button key={item} role="tab" aria-selected={active===item} onClick={()=>onChange(item)} className={`relative whitespace-nowrap px-4 py-3 text-[13px] font-semibold transition ${active===item?'text-brand-600 dark:text-brand-500':'subtle hover:text-[var(--text)]'}`}>{item}{active===item&&<span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-brand-600"/>}</button>)}</div> }
-export function DataTable({rows,columns,rowKey='id',selectable=false,bulkActions,emptyTitle='No records found',emptyDescription='Try adjusting your search or filters.',emptyAction,pageSize=10}) {
+export function DataTable({rows: records,columns,rowKey='id',selectable=false,bulkActions,emptyTitle='No records found',emptyDescription='Try adjusting your search or filters.',emptyAction,pageSize=10,searchLabel}) {
+  const [search, setSearch] = useState('')
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const rows = terms.length ? records.filter(row => {
+    const text = columns.map(column => column.sortValue ? column.sortValue(row) : row[column.key])
+      .filter(value => typeof value === 'string' || typeof value === 'number').join(' ').toLowerCase()
+    return terms.every(term => text.includes(term))
+  }) : records
   const [sort,setSort]=useState(null),[direction,setDirection]=useState('asc'),[page,setPage]=useState(1),[perPage,setPerPage]=useState(pageSize),[selected,setSelected]=useState([]),[hidden,setHidden]=useState([])
   useEffect(()=>setPage(1),[rows.length,perPage])
   const visible=columns.filter(c=>!hidden.includes(c.key))
@@ -57,6 +64,7 @@ export function DataTable({rows,columns,rowKey='id',selectable=false,bulkActions
   return <Card className="overflow-hidden">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b divider px-4 py-3 sm:px-5">
       <div className="text-xs font-semibold tabular-nums subtle">
+        {searchLabel && <SearchInput value={search} onChange={value => { setSearch(value); setPage(1); setSelected([]) }} placeholder={searchLabel} />}
         {number(rows.length)} {rows.length === 1 ? 'record' : 'records'}
         {selected.length > 0 && <span className="ml-2 text-[var(--accent)]">· {selected.length} selected</span>}
       </div>
@@ -70,7 +78,7 @@ export function DataTable({rows,columns,rowKey='id',selectable=false,bulkActions
           }))} />
       </div>
     </div>
-    {rows.length === 0 ? <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} /> : <>
+    {rows.length === 0 ? <EmptyState title={terms.length ? "No matching records" : emptyTitle} description={terms.length ? "Try another search term." : emptyDescription} action={terms.length ? undefined : emptyAction} /> : <>
       <div className="overflow-x-auto">
         <table className="min-w-full border-collapse text-left text-[13px] tabular-nums">
           <thead><tr className="table-head">

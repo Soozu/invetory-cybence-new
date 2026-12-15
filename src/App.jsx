@@ -81,6 +81,8 @@ const DocumentClients=lazy(()=>import('./pages/documents/DocumentLists.jsx').the
 const DocumentClient=lazy(()=>import('./pages/documents/DocumentLists.jsx').then(m=>({default:m.DocumentClient})))
 const DocumentDetail=lazy(()=>import('./pages/documents/DocumentDetail.jsx'))
 const DocumentForm=lazy(()=>import('./pages/documents/DocumentForm.jsx'))
+const CompanyArchive=lazy(()=>import('./pages/documents/CompanyArchive.jsx'))
+const ReceiptRegister=lazy(()=>import('./pages/documents/ReceiptRegister.jsx'))
 const GenerateOmnibus=lazy(()=>import('./pages/documents/GenerateOmnibus.jsx'))
 import { Button, Card, EmptyState } from './components/ui.jsx'
 
@@ -88,6 +90,8 @@ function NotFound() { const navigate=useNavigate(); return <Card><EmptyState ico
 export default function App() { return <Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedRoute/>}><Route element={<DashboardLayout/>}>
   <Route path="/" element={<Dashboard/>}/><Route path="/attachments" element={<Attachments/>}/><Route path="/imports" element={<Imports/>}/>
   <Route path="/documents" element={<Documents/>}/>
+  <Route path="/documents/archive" element={<CompanyArchive/>}/>
+  <Route path="/documents/receipts" element={<ReceiptRegister/>}/>
   <Route path="/documents/quotes" element={<DocumentQuotes/>}/>
   <Route path="/documents/clients" element={<DocumentClients/>}/>
   <Route path="/documents/clients/:clientId" element={<DocumentClient/>}/>
