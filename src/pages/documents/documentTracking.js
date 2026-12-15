@@ -45,20 +45,40 @@ export function trackingPath(path, params) {
   return query.size ? `${path}?${query}` : path
 }
 
-export function useTrackingResource(path) {
+export function useTrackingResource(path, refreshMs = 0) {
   const [result, setResult] = useState({ path: null, data: null, error: '' })
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!path) return
     let cancelled = false
+    let requesting = false
     setResult({ path: null, data: null, error: '' })
-    trackingRequest(path).then(data => {
-      if (!cancelled) setResult({ path, data, error: '' })
-    }).catch(error => {
-      if (!cancelled) setResult({ path, data: null, error: error.message })
-    })
-    return () => { cancelled = true }
-  }, [path, attempt])
+
+    async function load(background = false) {
+      if (requesting || (background && document.hidden)) return
+      requesting = true
+      try {
+        const data = await trackingRequest(path)
+        if (!cancelled) setResult({ path, data, error: '' })
+      } catch (error) {
+        if (!cancelled && !background) setResult({ path, data: null, error: error.message })
+      } finally {
+        requesting = false
+      }
+    }
+
+    load()
+    const refresh = () => load(true)
+    const timer = refreshMs > 0 ? window.setInterval(refresh, refreshMs) : null
+    if (timer !== null) window.addEventListener('focus', refresh)
+    return () => {
+      cancelled = true
+      if (timer !== null) {
+        window.clearInterval(timer)
+        window.removeEventListener('focus', refresh)
+      }
+    }
+  }, [path, attempt, refreshMs])
   const loading = Boolean(path) && result.path !== path
   return { data: loading ? null : result.data, error: loading ? '' : result.error, loading, reload: () => setAttempt(value => value + 1) }
 }
