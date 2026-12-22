@@ -3,8 +3,8 @@ import { useEffect,useState } from 'react'
 import { useInventory } from '../context/InventoryContext.jsx'
 import { Button,Card,PageHeader } from '../components/ui.jsx'
 import ServerPagination from '../components/ServerPagination.jsx'
-import { getReportCatalog,getReportPage,getReportExportPage,getSavedReports,saveReportConfig,archiveReportConfig } from '../services/workspaceService.js'
-import { downloadXlsx,downloadPdf } from '../lib/export.js'
+import { getReportCatalog,getReportPage,getReportExportPage,getFullReportCsv,getSavedReports,saveReportConfig,archiveReportConfig } from '../services/workspaceService.js'
+import { downloadXlsx,downloadPdf,saveBlob } from '../lib/export.js'
 
 export default function Reports(){
   const {warehouses,categories,brands,suppliers}=useInventory()
@@ -19,6 +19,22 @@ export default function Reports(){
   async function save(asNew=false){setBusy(true);setError('');try{const r=await saveReportConfig(asNew?null:savedId,{name,reportType:kind,filters,columns,sortBy,sortOrder,expectedRevision:!asNew&&config?config.revision:0});setSavedId(r.data.id);setSaved((await getSavedReports()).data)}catch(e){setError(errorText(e))}finally{setBusy(false)}}
   async function archive(){if(!config)return;setBusy(true);setError('');try{await archiveReportConfig(config.id,config.revision);setSavedId('');setSaved((await getSavedReports()).data)}catch(e){setError(errorText(e))}finally{setBusy(false)}}
   const options={warehouse:warehouses,category:categories,brand:brands,supplier:suppliers},labels={warehouse:'Warehouse',category:'Category',brand:'Brand',supplier:'Supplier',dateFrom:'Start date (UTC)',dateTo:'End date (UTC)'}
+  async function downloadFullReport() {
+    if (!result) return
+    setBusy(true)
+    setError('')
+    try {
+      const blob = await getFullReportCsv(request.kind, {
+        ...result.filters, columns: result.columns.map(column => column.key).join(','),
+        sortBy: result.sortBy, sortOrder: result.sortOrder,
+      })
+      saveBlob(blob, `${request.kind}.csv`)
+    } catch (failure) {
+      setError(errorText(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
   async function download(pdf){if(!result)return;setBusy(true);setError('');try{const fresh=await getReportExportPage(request.kind,{...result.filters,columns:result.columns.map(c=>c.key).join(','),sortBy:result.sortBy,sortOrder:result.sortOrder,page,limit:20});const headers=fresh.columns.map(c=>c.label),rows=fresh.data.map(r=>fresh.columns.map(c=>r[c.key]??'Unknown')),label=catalog.find(c=>c.kind===request.kind)?.label||request.kind;pdf?downloadPdf(`${request.kind}-page-${page}.pdf`,`${label} � page ${page}`,headers,rows):downloadXlsx(`${request.kind}-page-${page}.xlsx`,headers,rows)}catch(e){setError(errorText(e))}finally{setBusy(false)}}
   return <><PageHeader eyebrow="Reports" title="Reports & saved configurations" subtitle="Generate reports from current records within your warehouse and document permissions."/>
     {loading?<p role="status" className="text-sm subtle">Loading available reports…</p>:<Card className="space-y-5 p-5">
@@ -30,6 +46,10 @@ export default function Reports(){
     </Card>}
     {error&&<div role="alert" className="mt-4 space-y-3 rounded-xl border border-rose-200 p-4 text-sm text-rose-600"><p>{error}</p><Button variant="secondary" size="sm" disabled={busy} onClick={()=>setRetry(v=>v+1)}>Reload available reports and saved revisions</Button>{request&&<Button variant="secondary" size="sm" disabled={busy||running} onClick={()=>setRequest(v=>({...v}))}>Retry report</Button>}</div>}
     {running&&<p role="status" className="mt-5 text-sm subtle">Loading report page…</p>}
-    {result&&<Card className="mt-5 overflow-hidden"><div className="space-y-3 p-5"><h2 className="font-semibold">{catalog.find(r=>r.kind===request.kind)?.label}</h2><p className="text-sm subtle">{result.basis}</p><p className="text-xs subtle">Generated {new Date(result.generatedAt).toLocaleString()} · {Object.entries(result.filters).map(([k,v])=>`${labels[k]}: ${options[k]?.find(o=>o.id===v)?.name||v}`).join(' · ')||'All accessible records'} · Sort {result.sortBy} {result.sortOrder}</p><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={busy||!result.canExport||!result.data.length} onClick={()=>download(false)}>Export this page to Excel</Button><Button size="sm" variant="secondary" disabled={busy||!result.canExport||!result.data.length} onClick={()=>download(true)}>Export this page to PDF</Button></div><p className="text-xs subtle">Exports fetch the selected page and columns again with current permissions. Export access is required. Unknown historical values are kept as unknown.</p></div><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="table-head"><tr>{result.columns.map(c=><th key={c.key} className="whitespace-nowrap px-4 py-3">{c.label}</th>)}</tr></thead><tbody>{result.data.length?result.data.map((r,i)=><tr key={i} className="table-row border-t divider">{result.columns.map(c=><td key={c.key} className="min-w-24 max-w-sm px-4 py-3 whitespace-normal break-words">{r[c.key]??'Unknown'}</td>)}</tr>):<tr><td className="px-5 py-10 text-center subtle" colSpan={result.columns.length}>No records match these filters.</td></tr>}</tbody></table></div><ServerPagination pagination={result.pagination} page={page} onChange={setPage} disabled={running}/></Card>}
+    {result&&<Card className="mt-5 overflow-hidden"><div className="space-y-3 p-5"><h2 className="font-semibold">{catalog.find(r=>r.kind===request.kind)?.label}</h2><p className="text-sm subtle">{result.basis}</p><p className="text-xs subtle">Generated {new Date(result.generatedAt).toLocaleString()} · {Object.entries(result.filters).map(([k,v])=>`${labels[k]}: ${options[k]?.find(o=>o.id===v)?.name||v}`).join(' · ')||'All accessible records'} · Sort {result.sortBy} {result.sortOrder}</p><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={busy||!result.canExport||!result.data.length} onClick={()=>download(false)}>Export this page to Excel</Button><Button size="sm" variant="secondary" disabled={busy||!result.canExport||!result.data.length} onClick={()=>download(true)}>Export this page to PDF</Button>
+      {result.fullExportLimit && <Button size="sm" variant="secondary" disabled={busy || !result.canExport || !result.data.length || result.pagination.total > result.fullExportLimit} onClick={downloadFullReport}>Export full report to CSV</Button>}
+      </div>
+      <p className="text-xs subtle">{result.pagination.total.toLocaleString()} matching rows. Exports use the selected columns and current access.</p>
+      {result.pagination.total > result.fullExportLimit && <p className="text-xs subtle">Narrow the filters to export up to {result.fullExportLimit.toLocaleString()} rows to CSV.</p>}</div><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="table-head"><tr>{result.columns.map(c=><th key={c.key} className="whitespace-nowrap px-4 py-3">{c.label}</th>)}</tr></thead><tbody>{result.data.length?result.data.map((r,i)=><tr key={i} className="table-row border-t divider">{result.columns.map(c=><td key={c.key} className="min-w-24 max-w-sm px-4 py-3 whitespace-normal break-words">{r[c.key]??'Unknown'}</td>)}</tr>):<tr><td className="px-5 py-10 text-center subtle" colSpan={result.columns.length}>No records match these filters.</td></tr>}</tbody></table></div><ServerPagination pagination={result.pagination} page={page} onChange={setPage} disabled={running}/></Card>}
   </>
 }

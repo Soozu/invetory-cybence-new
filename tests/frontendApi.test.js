@@ -165,4 +165,17 @@ describe('frontend API transport regressions', () => {
     const assertion = expect(api.apiRequest('/rows')).rejects.toMatchObject({ status: 0, message: expect.stringContaining('too long') })
     await vi.advanceTimersByTimeAsync(15000); await assertion; expect(vi.getTimerCount()).toBe(0)
   })
+  it.each(['json', 'blob', 'refresh'])('keeps the deadline during a stalled %s response body', async responseType => {
+    vi.useFakeTimers()
+    fetchMock.mockImplementation((url, { signal }) => Promise.resolve(new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')))
+      }
+    }), { status: 200 })))
+    const pending = responseType === 'refresh' ? api.refreshSession() : api.apiRequest('/stalled', { responseType, timeoutMs: 250 })
+    const assertion = expect(pending).rejects.toMatchObject({ status: 0, message: expect.stringContaining('too long') })
+    await vi.advanceTimersByTimeAsync(responseType === 'refresh' ? 15000 : 250)
+    await assertion
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })

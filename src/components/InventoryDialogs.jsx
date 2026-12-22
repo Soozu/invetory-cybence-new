@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useInventory } from '../context/InventoryContext.jsx'
+import { errorText } from '../lib/errors.js'
 import { productAtWarehouse } from '../lib/inventory.js'
+import { can } from '../lib/permissions.js'
 import { Button, Field, Modal, Select } from './ui.jsx'
 
 export function StockAdjustmentDialog(props) {
@@ -120,13 +123,88 @@ function StockAdjustmentForm({ open, onOpenChange, productId, warehouseId }) {
   </Modal>
 }
 
-export function TransferDialog({ open, onOpenChange, productId, warehouseId }) {
-  const { products, warehouses, transferDestinations, settings, defaultWarehouseId, stockBalances, createTransfer, isMutating } = useInventory()
+export function TransferDialog(props) {
+  return props.open ? <TransferForm {...props}/> : null
+}
+
+function TransferForm({ onOpenChange, productId, warehouseId }) {
+  const { products, warehouses, transferDestinations, settings, defaultWarehouseId, stockBalances, createTransfer, transferAction, isMutating, user } = useInventory()
+  const navigate = useNavigate()
   const initialWarehouse = warehouses.find(warehouse => warehouse.id === warehouseId)?.name
     || products.find(product => product.id === productId)?.warehouse || warehouses.find(warehouse => warehouse.id === defaultWarehouseId)?.name
     || warehouses.find(warehouse => warehouse.name === settings.defaultWarehouse)?.name || warehouses[0]?.name || ''
-  const initialForm = () => ({ productId: productId || '', from: initialWarehouse, to: '', quantity: '', notes: '' })
-  const [form,setForm]=useState(initialForm); const [error,setError]=useState(''); const set=(key,value)=>setForm(f=>({...f,[key]:value})); const submit=e=>{e.preventDefault();if(!form.productId||!form.from||!form.to||!form.quantity){setError('Complete all required fields.');return}if(form.from===form.to){setError('Choose different source and destination warehouses.');return}const product=products.find(p=>p.id===form.productId);const locationQty=stockBalances[form.productId]?.find(balance=>balance.warehouse===form.from)?.availableQuantity||0;if(Number(form.quantity)<1||Number(form.quantity)>Math.min(locationQty,product.stock-product.reserved)){setError('Quantity must not exceed available stock at the source.');return}createTransfer(form).then(result=>{if(result){onOpenChange(false);setError('');setForm(initialForm())}})}; return <Modal open={open} onOpenChange={onOpenChange} title="Transfer stock" description="Move inventory between warehouse locations." width="max-w-xl"><form onSubmit={submit} className="space-y-4"><Field label="Product" required><Select value={form.productId||productId||''} onChange={v=>set('productId',v)} options={products.filter(p=>!p.inactive).map(p=>({label:p.name,value:p.id}))} placeholder="Select product"/></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Source warehouse" required><Select value={form.from} onChange={v=>set('from',v)} options={warehouses.map(w=>w.name)} placeholder="Select source"/></Field><Field label="Destination warehouse" required><Select value={form.to} onChange={v=>set('to',v)} options={transferDestinations.filter(w=>w.name!==form.from).map(w=>w.name)} placeholder="Select destination"/></Field></div><div className="rounded-xl bg-brand-50 px-4 py-3 text-xs text-brand-700 dark:bg-brand-500/10 dark:text-brand-500">Available at source: <strong>{stockBalances[form.productId]?.find(balance=>balance.warehouse===form.from)?.availableQuantity||0} units</strong></div><Field label="Quantity" required><input type="number" min="1" className="field" value={form.quantity} onChange={e=>set('quantity',e.target.value)} placeholder="0"/></Field><Field label="Notes"><textarea rows="3" className="field resize-none" value={form.notes} onChange={e=>set('notes',e.target.value)} placeholder="Reason for transfer..."/></Field>{error&&<p className="text-xs text-rose-600">{error}</p>}<div className="flex justify-end gap-2 pt-2"><Button type="button" variant="secondary" onClick={()=>onOpenChange(false)}>Cancel</Button><Button type="submit" disabled={isMutating} loading={isMutating}>{isMutating?'Creating…':'Create transfer'}</Button></div></form></Modal> }
+  const [form, setForm] = useState({ productId: productId || '', from: initialWarehouse, to: '', quantity: '', notes: '' })
+  const [saved, setSaved] = useState(null)
+  const [error, setError] = useState('')
+  const working = useRef(false)
+  const product = products.find(row => row.id === form.productId)
+  const available = stockBalances[form.productId]?.find(balance => balance.warehouse === form.from)?.availableQuantity || 0
+  const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
+  const close = () => { if (!working.current) onOpenChange(false) }
+
+  async function submit(event) {
+    event.preventDefault()
+    if (working.current || saved) return
+    const quantity = Number(form.quantity)
+    if (!product || !form.from || !form.to || !form.quantity) { setError('Complete all required fields.'); return }
+    if (form.from === form.to) { setError('Choose different source and destination warehouses.'); return }
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > Math.min(available, product.stock - product.reserved)) {
+      setError('Enter a whole quantity within the available stock at the source.')
+      return
+    }
+    setError('')
+    working.current = true
+    try {
+      const result = await createTransfer(form)
+      if (result.submitted) onOpenChange(false)
+      else {
+        setSaved(result.record)
+        if (result.submissionError) setError(errorText(result.submissionError))
+      }
+    } catch (failure) { setError(errorText(failure)) }
+    finally { working.current = false }
+  }
+
+  async function submitSaved() {
+    if (working.current || !saved) return
+    working.current = true
+    setError('')
+    try {
+      await transferAction(saved.id, 'submit', { propagateError: true })
+      onOpenChange(false)
+    } catch (failure) { setError(errorText(failure)) }
+    finally { working.current = false }
+  }
+
+  return <Modal open onOpenChange={value => { if (!value) close() }} title="Transfer stock" description="Move inventory between warehouse locations." width="max-w-xl">
+    {saved ? <div className="space-y-4">
+      <p role="status" className="text-sm">{saved.transferNumber} was saved. {error ? 'Submission has no confirmation.' : 'The transfer is a draft.'}</p>
+      {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" disabled={isMutating} onClick={close}>Close</Button>
+        {can(user, 'inventory.VIEW') && <Button variant="secondary" disabled={isMutating} onClick={() => { close(); navigate(`/inventory/transfers/${saved.id}`) }}>View transfer</Button>}
+        {can(user, 'inventory.EDIT') && <Button loading={isMutating} onClick={submitSaved}>Submit saved transfer</Button>}
+      </div>
+    </div> : <form onSubmit={submit} className="space-y-4">
+      <fieldset disabled={isMutating} className="space-y-4">
+        <Field label="Product" required><Select aria-label="Product" required value={form.productId} onChange={value => set('productId', value)} options={products.filter(row => !row.inactive).map(row => ({ label: row.name, value: row.id }))} placeholder="Select product"/></Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Source warehouse" required><Select aria-label="Source warehouse" required value={form.from} onChange={value => set('from', value)} options={warehouses.map(warehouse => warehouse.name)} placeholder="Select source"/></Field>
+          <Field label="Destination warehouse" required><Select aria-label="Destination warehouse" required value={form.to} onChange={value => set('to', value)} options={transferDestinations.filter(warehouse => warehouse.name !== form.from).map(warehouse => warehouse.name)} placeholder="Select destination"/></Field>
+        </div>
+        <div className="rounded-xl bg-brand-50 px-4 py-3 text-xs text-brand-700 dark:bg-brand-500/10 dark:text-brand-500">Available at source: <strong>{available} units</strong></div>
+        <Field label="Quantity" required><input aria-label="Quantity" required type="number" min="1" className="field" value={form.quantity} onChange={event => set('quantity', event.target.value)} placeholder="0"/></Field>
+        <Field label="Notes"><textarea aria-label="Notes" rows="3" className="field resize-none" value={form.notes} onChange={event => set('notes', event.target.value)} placeholder="Reason for transfer..."/></Field>
+      </fieldset>
+      {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
+      <div className="flex justify-end gap-2 pt-2">
+        <Button type="button" variant="secondary" disabled={isMutating} onClick={close}>Cancel</Button>
+        <Button type="submit" loading={isMutating}>Create transfer</Button>
+      </div>
+    </form>}
+  </Modal>
+}
+
 
 export function ConfirmDialog({open,onOpenChange,title,description,confirmLabel='Confirm',danger=false,onConfirm}) { return <Modal open={open} onOpenChange={onOpenChange} title={title} description={description}><div className="flex justify-end gap-2"><Button variant="secondary" onClick={()=>onOpenChange(false)}>Cancel</Button><Button variant={danger?'danger':'primary'} onClick={()=>{onConfirm();onOpenChange(false)}}>{confirmLabel}</Button></div></Modal> }
 

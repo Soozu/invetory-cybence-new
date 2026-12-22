@@ -1,4 +1,21 @@
 import { matchPath } from 'react-router-dom'
+import { can, routePermission } from './permissions.js'
+
+export function canOpenWorkspacePage(user, pathname) {
+  const path = pathname.toLowerCase().replace(/\/+$/, '') || '/'
+  const permission = routePermission(path)
+  return !permission || can(user, permission)
+}
+
+export function permittedNavigation(groups, user, hiddenPaths) {
+  return groups.map(group => ({
+    ...group, items: group.items.filter(item => !hiddenPaths.has(item.path) && canOpenWorkspacePage(user, item.path))
+  })).filter(group => group.items.length)
+}
+
+export function workspaceLanding(groups) {
+  return groups[0]?.items[0]?.path || '/profile'
+}
 
 const navigationAliases = [
   ['/inventory/labels', '/inventory/scanner'],

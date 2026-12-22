@@ -6,7 +6,7 @@ import { InventoryProvider } from './context/InventoryContext.jsx'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <BrowserRouter>
       <InventoryProvider><App /></InventoryProvider>
     </BrowserRouter>
   </React.StrictMode>

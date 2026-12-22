@@ -280,6 +280,7 @@ function DocumentEditor({ record, client, initialType }) {
 
 export default function DocumentForm() {
   const { id } = useParams()
+  const { state } = useLocation()
   const [query] = useSearchParams()
   const clientId = query.get('client')
   const requestedType = query.get('type')
@@ -288,6 +289,7 @@ export default function DocumentForm() {
   if (resource.error) return <DocumentError message={resource.error} onRetry={resource.reload} />
   const record = id ? resource.data.data : null
   if (record?.imported) return <DocumentError message="This record comes from a historical workbook." />
+  if (record?.issuedAt) return <div className="space-y-4"><DocumentError message="Open the issued document to create a correction." /><Link to={`/documents/${record.id}`} state={state}>Open issued document</Link></div>
   const initialType = Object.hasOwn(labels, requestedType) ? requestedType : DELIVERY
   return <DocumentEditor key={id ?? `${clientId}-${initialType}`} record={record} client={id ? null : resource.data?.data} initialType={initialType} />
 }

@@ -98,10 +98,14 @@ export default function DocumentDetail() {
     ['Date', documentDate(record)], ['Customer ID', record.customerId],
     ['RFQ', record.rfqNumber || (quote ? '' : record.reference)],
     ['Delivery receipt', record.sourceDelivery && <Link to={`/documents/${record.sourceDelivery.id}`} state={state} className="text-brand-600 hover:underline">{record.sourceDelivery.number || 'Open receipt'}</Link>],
+    ['Delivery revision', record.sourceDeliveryVersion],
+    ['Corrects', record.correctionOf && <Link to={`/documents/${record.correctionOf.id}`} state={state} className="text-brand-600 hover:underline">{record.correctionOf.number || 'Open original'}</Link>],
+    ['Original revision', record.correctionOfVersion],
+    ['Issued revision', record.issuedVersion],
     ['Billing statement', record.billingStatement && <Link to={`/documents/${record.billingStatement.id}`} state={state} className="text-brand-600 hover:underline">{record.billingStatement.number || 'Open statement'}</Link>],
     ['Stock issued from', details.stockWarehouseId && (stockWarehouse?.name || 'Recorded warehouse')],
     ['Workbook', record.sourceWorkbook], ['Worksheet', record.sourceSheet],
-    ...(!record.imported ? [['Company signature', details.includeSignature ? 'E-sign' : 'No e-sign']] : []),
+    ...(!record.imported ? [['Company signature', details.includeSignature ? (record.issuedAt ? 'Included' : 'Included on issue') : 'Omitted']] : []),
     ...(quote ? [
       ['Currency', record.currency],
       ['Recorded payment terms', details.paymentTerms], ['Recorded delivery terms', details.deliveryTerms],
@@ -126,6 +130,7 @@ export default function DocumentDetail() {
       subtitle={subtitle}
       actions={<>
         {record.archivedAt && <Badge>Archived</Badge>}
+        {record.issuedAt && <Badge>Issued</Badge>}
         {(record.stockPosted || details.stockWarehouseId) && <Badge tone="Completed">Stock deducted</Badge>}
         {record.draft ? <>
           <Badge tone="warning">Draft</Badge>

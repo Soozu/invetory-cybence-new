@@ -11,14 +11,16 @@ export class ApiError extends Error {
 }
 
 const REQUEST_TIMEOUT_MS = 15000
+const RETRY_AFTER_REFRESH = Symbol('retry after refresh')
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+async function fetchWithTimeout(url, options, readResponse, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController()
   const timeout = globalThis.setTimeout(() => controller.abort(), timeoutMs)
   try {
-    return await fetch(url, { ...options, signal: controller.signal })
+    const response = await fetch(url, { ...options, signal: controller.signal })
+    return await readResponse(response)
   } catch (error) {
-    if (error?.name === 'AbortError') throw new ApiError(0, 'The server took too long to respond. Please try again.')
+    if (controller.signal.aborted || error?.name === 'AbortError') throw new ApiError(0, 'The server took too long to respond. Please try again.')
     throw error
   } finally {
     globalThis.clearTimeout(timeout)
@@ -53,7 +55,7 @@ export async function refreshSession() {
   const current = session
   if (!current.refreshPromise) current.refreshPromise = fetchWithTimeout(`${API_URL}/auth/refresh`, {
     method: 'POST', credentials: 'include'
-  }).then(parseResponse).then(payload => {
+  }, parseResponse).then(payload => {
     if (current !== session) throw sessionChanged()
     const refreshed = payload.data
     if (typeof refreshed?.accessToken !== 'string' || !refreshed.accessToken || !refreshed.user?.id) {
@@ -82,22 +84,28 @@ export async function apiRequest(path, { method = 'GET', body, params, retry = t
   const { accessToken, userId } = current
   const headers = { ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }
   if (body !== undefined && !(body instanceof FormData)) headers['Content-Type'] = 'application/json'
-  let response
+  let result
   try {
-    response = await fetchWithTimeout(`${API_URL}${path}${query}`, {
+    result = await fetchWithTimeout(`${API_URL}${path}${query}`, {
       method, headers, credentials: 'include', body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body)
+    }, response => {
+      if (response.status === 401 && retry && userId && !path.startsWith('/auth/')) {
+        void response.body?.cancel().catch(() => {})
+        return RETRY_AFTER_REFRESH
+      }
+      if (response.ok && responseType === 'blob') return response.blob()
+      if (response.status === 204) return null
+      return parseResponse(response)
     }, timeoutMs)
   } catch (error) {
     if (error instanceof ApiError) throw error
     throw new ApiError(0, 'Cannot connect to the TechStock API. Check that the backend and MySQL are running.')
   }
-  if (response.status === 401 && retry && userId && !path.startsWith('/auth/')) {
+  if (result === RETRY_AFTER_REFRESH) {
     if (current !== session) throw sessionChanged()
     await refreshSession()
     if (current !== session) throw sessionChanged()
     return apiRequest(path, { method, body, params, retry: false, responseType, timeoutMs })
   }
-  if (response.ok && responseType === 'blob') return response.blob()
-  if (response.status === 204) return null
-  return parseResponse(response)
+  return result
 }

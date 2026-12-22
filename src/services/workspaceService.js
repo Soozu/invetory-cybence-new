@@ -2,6 +2,7 @@ import { apiRequest } from '../lib/api.js'
 export const getReportCatalog=()=>apiRequest('/reports/catalog')
 export const getReportPage=(kind,params)=>apiRequest(`/reports/data/${kind}`,{params})
 export const getReportExportPage=(kind,params)=>apiRequest(`/reports/export/${kind}`,{params})
+export const getFullReportCsv = (kind, params) => apiRequest(`/reports/export/${kind}/file`, { params, responseType: 'blob', timeoutMs: 60_000 })
 export const getSavedReports=()=>apiRequest('/reports/saved')
 export const saveReportConfig=(id,body)=>apiRequest(id?`/reports/saved/${id}`:'/reports/saved',{method:id?'PUT':'POST',body})
 export const archiveReportConfig=(id,revision)=>apiRequest(`/reports/saved/${id}/archive`,{method:'POST',body:{expectedRevision:revision}})

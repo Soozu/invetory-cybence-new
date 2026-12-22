@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Plus, X } from 'lucide-react'
 import { Button, Card, Field, PageHeader, Select } from '../../components/ui.jsx'
 import { useInventory } from '../../context/InventoryContext.jsx'
+import { errorText } from '../../lib/errors.js'
 import { pesoAmount } from '../../lib/format.js'
 import { manilaInput, dateInput } from './ProjectUi.jsx'
 import { can } from '../../lib/permissions.js'
@@ -23,7 +24,7 @@ export default function PurchaseOrderForm() {
 function OrderEditor({ order }) {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { suppliers, warehouses, settings, products, createOrder, editOrder, isMutating } = useInventory()
+  const { suppliers, warehouses, settings, products, createOrder, editOrder, orderAction, isMutating, user } = useInventory()
   const originalExpected = order?.linkedProject ? manilaInput(order.expectedDelivery) : order?.expected || ''
   const [form, setForm] = useState(() => ({
     supplierId: order?.supplierId || params.get('supplier') || '',
@@ -37,6 +38,10 @@ function OrderEditor({ order }) {
     return [product ? { productId: product.id, quantity: 1, cost: product.cost } : emptyLine()]
   })
   const [error, setError] = useState('')
+  const [saved, setSaved] = useState(null)
+  const working = useRef(false)
+  const canView = can(user, 'purchasing.VIEW')
+  const openOrder = id => navigate('/procurement/purchase-orders/' + id)
   const locked = Boolean(order?.linkedProject)
   const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
   function editLine(index, changes) {
@@ -44,6 +49,7 @@ function OrderEditor({ order }) {
   }
   const subtotal = lines.reduce((sum, line) => sum + Math.round(Number(line.quantity) * Number(line.cost) * 100) / 100, 0)
   async function save(status) {
+    if (working.current || saved) return
     if (!form.supplierId || !form.warehouseId || (!order && !form.expected)) {
       setError('Choose a supplier, warehouse and expected delivery date.')
       return
@@ -63,9 +69,45 @@ function OrderEditor({ order }) {
     setError('')
     const expected = order && form.expected === originalExpected ? order.expectedDelivery : locked ? dateInput(form.expected) : form.expected
     const payload = { ...form, expected, lines }
-    const id = order ? await editOrder(order.id, payload) : await createOrder(payload, status)
-    if (id) navigate('/procurement/purchase-orders/' + id)
+    working.current = true
+    try {
+      if (order) {
+        const id = await editOrder(order.id, payload)
+        if (id) openOrder(id)
+        return
+      }
+      const outcome = await createOrder(payload, status)
+      if (canView && !outcome.submissionError) openOrder(outcome.record.id)
+      else {
+        setSaved(outcome)
+        if (outcome.submissionError) setError(errorText(outcome.submissionError))
+      }
+    } catch (failure) { setError(errorText(failure)) }
+    finally { working.current = false }
   }
+  async function submitSaved() {
+    if (working.current || !saved || saved.submitted) return
+    working.current = true
+    setError('')
+    try {
+      const result = await orderAction(saved.record.id, 'submit', { propagateError: true })
+      if (canView) openOrder(saved.record.id)
+      else setSaved({ record: { ...saved.record, ...result.data }, submitted: true })
+    } catch (failure) { setError(errorText(failure)) }
+    finally { working.current = false }
+  }
+  if (saved) return <>
+    <PageHeader eyebrow="Procurement" title={saved.record.poNumber}/>
+    <Card className="space-y-4 p-5">
+      <p role="status" className="text-sm">{saved.submitted ? 'Purchase order submitted for approval.'
+        : error ? 'Purchase order saved. Submission has no confirmation.' : 'Purchase order saved as a draft.'}</p>
+      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        {canView && <Button variant="secondary" disabled={isMutating} onClick={() => openOrder(saved.record.id)}>View purchase order</Button>}
+        {!saved.submitted && can(user, 'purchasing.CREATE') && <Button loading={isMutating} onClick={submitSaved}>Submit saved purchase order</Button>}
+      </div>
+    </Card>
+  </>
   return <>
     <PageHeader eyebrow="Procurement" title={order ? 'Edit ' + order.number : 'Create Purchase Order'} actions={
       <Button variant="secondary" icon={ArrowLeft} onClick={() => navigate('/procurement/purchase-orders' + (order ? '/' + order.id : ''))}>

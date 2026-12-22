@@ -4,8 +4,10 @@ import { ClipboardPlus, PackageCheck, Plus } from 'lucide-react'
 import AttachmentPanel from '../../components/AttachmentPanel.jsx'
 import { Badge, Button, InfoGrid } from '../../components/ui.jsx'
 import { useInventory } from '../../context/InventoryContext.jsx'
+import { useReceiptAttempt } from '../../hooks/useReceiptAttempt.js'
 import { apiRequest } from '../../lib/api.js'
 import { can } from '../../lib/permissions.js'
+import { stockSections } from '../../lib/workspaceSections.js'
 import {
   ApprovalDeadlineDialog, ExportActions, FormDialog, FormField, Resource, Rows, Section, StateBadge, dateInput, dateValue, employeeName, idOptions,
   linkStyle, manilaDate, manilaInput, manilaStamp, manilaToday, money, projectClosed, projectEndpoint, splitSerials,
@@ -282,10 +284,10 @@ function RequestDialog({ selection, onClose, onSaved }) {
   </FormDialog>
 }
 
-function ReceiveDialog({ path, order, onClose, onSaved }) {
+function ReceiveDialog({ path, order, onClose, onSaved, receipt }) {
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState({})
-  const intent = useRef(null)
+  const sending = useRef(false)
   const action = useProjectAction()
   const fields = [
     ['quantity','Accepted units'],['rejectedQuantity','Rejected units'],['condition','Product condition'],
@@ -293,8 +295,9 @@ function ReceiveDialog({ path, order, onClose, onSaved }) {
   ]
   const change = (id,key,value) => setLines(current => ({ ...current, [id]:{ ...current[id], [key]:value } }))
   const selected = order.items.filter(item => Number(lines[item.id]?.quantity) > 0 || Number(lines[item.id]?.rejectedQuantity) > 0)
-  function post() {
-    const items = selected.map(item => {
+  async function post() {
+    if (sending.current) return
+    const items = receipt.uncertain ? undefined : selected.map(item => {
       const line = lines[item.id]
       const quantity = Number(line.quantity || 0)
       const rejectedQuantity = Number(line.rejectedQuantity || 0)
@@ -305,13 +308,16 @@ function ReceiveDialog({ path, order, onClose, onSaved }) {
         ...(line.warrantyMonths !== undefined && line.warrantyMonths !== '' && { warrantyMonths:Number(line.warrantyMonths) }),
       }
     })
-    const body = { notes,items }
-    const content = JSON.stringify(body)
-    if (intent.current?.content !== content) intent.current = { content, requestKey:crypto.randomUUID() }
-    return action.perform(() => valueFrom(path + '/receive', { method:'POST', body:{ ...body, requestKey:intent.current.requestKey } }), 'Supplier delivery inspected.', onSaved)
+    sending.current = true
+    try {
+      await action.perform(() => receipt.post({ notes, items }, body => valueFrom(path + '/receive', { method:'POST', body })),
+        'Supplier delivery inspected.', onSaved)
+    } finally { sending.current = false }
   }
   return <FormDialog title="Inspect supplier delivery" description={order.poNumber + ' · Accepted units post a stock-in movement. Rejected units remain on the inspection record.'}
-    onClose={onClose} action={action} saveLabel="Post inspection" disabled={!selected.length} onSubmit={post} width="max-w-5xl">
+    onClose={onClose} action={action} saveLabel={receipt.uncertain ? 'Retry inspection' : 'Post inspection'} disabled={!receipt.uncertain && !selected.length} onSubmit={post} width="max-w-5xl">
+    {receipt.uncertain && <p role="status" className="text-sm subtle">No inspection response was confirmed. Retry the same inspection to check whether it was recorded.</p>}
+    <fieldset disabled={action.busy || receipt.uncertain} className="space-y-4">
     {order.items.filter(item => item.receivedQuantity < item.quantity).map(item => {
       const line = lines[item.id] || {}
       return <div key={item.id} className="rounded-lg border divider p-3">
@@ -330,19 +336,26 @@ function ReceiveDialog({ path, order, onClose, onSaved }) {
         </div>
       </div>
     })}
-    <FormField label="Receipt notes" multiline value={notes} maxLength={4000} onChange={setNotes}/>
+      <FormField label="Receipt notes" multiline value={notes} maxLength={4000} onChange={setNotes}/>
+    </fieldset>
   </FormDialog>
 }
 
 function SupplierOrder({ path, row, revision, refresh }) {
-  const { user, refreshData } = useInventory()
+  const { user, refreshData, notify } = useInventory()
   const [confirm, setConfirm] = useState(null)
   const [receiving, setReceiving] = useState(false)
   const [editingDeadline, setEditingDeadline] = useState(false)
   const action = useProjectAction()
+  const receipt = useReceiptAttempt()
   const endpoint = path + '/' + row.id
   const detail = useProjectData(endpoint, {}, revision)
-  const done = () => { setReceiving(false); setConfirm(null); refresh(); void refreshData() }
+  const done = sections => {
+    setReceiving(false)
+    setConfirm(null)
+    refresh()
+    void refreshData(sections).catch(() => notify('Changes saved. Reload the workspace to refresh related views.', 'warning'))
+  }
   return <Resource state={detail}>{order => <div className="space-y-3">
     <InfoGrid items={[['Supplier',order.supplier.companyName],['Expected arrival',manilaStamp(order.expectedDelivery)],
       ['Approval deadline',manilaStamp(order.approvalDeadline)],
@@ -361,8 +374,8 @@ function SupplierOrder({ path, row, revision, refresh }) {
       {order.status === 'APPROVED' && can(user,'purchasing.EDIT') && <Button type="button" onClick={() => setConfirm({ action:'order',title:'Mark ordered' })}>Mark ordered</Button>}
       {['DRAFT','PENDING_APPROVAL','APPROVED','ORDERED','PARTIAL'].includes(order.status) && can(user,'purchasing.EDIT') &&
         <Button type="button" variant="secondary" onClick={() => setConfirm({ action:'cancel',title:'Cancel supplier PO' })}>Cancel supplier PO</Button>}
-      {['APPROVED','ORDERED','PARTIAL'].includes(order.status) && viewable(user,'RECEIVE') &&
-        <Button type="button" icon={PackageCheck} onClick={() => setReceiving(true)}>Inspect delivery</Button>}
+      {(receipt.uncertain || ['APPROVED','ORDERED','PARTIAL'].includes(order.status)) && viewable(user,'RECEIVE') &&
+        <Button type="button" icon={PackageCheck} onClick={() => setReceiving(true)}>{receipt.uncertain ? 'Resume inspection' : 'Inspect delivery'}</Button>}
     </div>
     {['APPROVED','ORDERED','PARTIAL','RECEIVED'].includes(order.status) && viewable(user,'EXPORT') && viewable(user,'SUPPLIER_PRICES') &&
       <ExportActions path={endpoint + '/export'} reference={order.poNumber} includeWord={false}/>}
@@ -381,12 +394,12 @@ function SupplierOrder({ path, row, revision, refresh }) {
         <Link className={linkStyle + ' mt-2 inline-block text-sm'} to={'/procurement/supplier-returns/new?receiptId=' + receipt.id}>Start supplier return</Link>}
       <AttachmentPanel entityType="ProjectPurchaseReceipt" entityId={receipt.id}/>
     </details>)}
-    {receiving && <ReceiveDialog path={endpoint} order={order} onClose={() => setReceiving(false)} onSaved={done}/>}
+    {receiving && <ReceiveDialog path={endpoint} order={order} receipt={receipt} onClose={() => setReceiving(false)} onSaved={() => done(['orders', ...stockSections])}/>}
     {editingDeadline && <ApprovalDeadlineDialog record={order} reference={order.poNumber} path={'/purchase-orders/' + order.id}
       fulfillmentDate={order.expectedDelivery} onClose={() => setEditingDeadline(false)}
       onSaved={() => { setEditingDeadline(false); refresh() }}/>}
     {confirm && <FormDialog title={confirm.title} description={order.poNumber} action={action} saveLabel={confirm.title} onClose={() => setConfirm(null)}
-      onSubmit={() => action.perform(() => apiRequest('/purchase-orders/' + order.id + '/' + confirm.action, { method:'POST' }), 'Supplier purchase order updated.', done)}/>}
+      onSubmit={() => action.perform(() => apiRequest('/purchase-orders/' + order.id + '/' + confirm.action, { method:'POST' }), 'Supplier purchase order updated.', () => done(['orders', 'notifications']))}/>}
   </div>}</Resource>
 }
 

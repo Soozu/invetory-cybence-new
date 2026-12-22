@@ -1,14 +1,16 @@
 import AttachmentPanel from '../../components/AttachmentPanel.jsx'
 import ScanInput from '../../components/ScanInput.jsx'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Download, Eye, FilePlus2, PackageCheck, Plus, Truck, X } from 'lucide-react'
 import { useInventory } from '../../context/InventoryContext.jsx'
 import Can from '../../components/Can.jsx'
+import { useReceiptAttempt } from '../../hooks/useReceiptAttempt.js'
+import { errorText } from '../../lib/errors.js'
 import { downloadCsv, peso, pesoAmount, shortDate } from '../../lib/format.js'
 import { can } from '../../lib/permissions.js'
 import { ActionMenu, Badge, Button, Card, DataTable, Field, FilterBar, InfoGrid, Modal, PageHeader, ProductCell, SearchInput, Select, Tabs } from '../../components/ui.jsx'
-import { ApprovalDeadlineDialog, manilaStamp } from './ProjectUi.jsx'
+import { ApprovalDeadlineDialog, manilaStamp, splitSerials } from './ProjectUi.jsx'
 
 function SupplierModal({open,onOpenChange}) { const {addSupplier,suppliers}=useInventory(),[form,setForm]=useState({name:'',contact:'',email:'',phone:'',address:'',taxId:'',terms:'Net 30',notes:''}),[error,setError]=useState(''); const set=(key,value)=>setForm(f=>({...f,[key]:value})); const submit=e=>{e.preventDefault();if(!form.name||!form.contact||!form.email){setError('Company, contact and email are required.');return}if(suppliers.some(s=>s.name.toLowerCase()===form.name.trim().toLowerCase())){setError('Supplier already exists.');return}addSupplier(form).then(result=>{if(result){onOpenChange(false);setForm({name:'',contact:'',email:'',phone:'',address:'',taxId:'',terms:'Net 30',notes:''});setError('')}})}; return <Modal open={open} onOpenChange={onOpenChange} title="Add supplier" description="Add a trusted vendor to your procurement network." width="max-w-2xl"><form onSubmit={submit} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Company name" required><input className="field" value={form.name} onChange={e=>set('name',e.target.value)} placeholder="Supplier company"/></Field><Field label="Contact person" required><input className="field" value={form.contact} onChange={e=>set('contact',e.target.value)} placeholder="Full name"/></Field><Field label="Email" required><input type="email" className="field" value={form.email} onChange={e=>set('email',e.target.value)} placeholder="contact@company.ph"/></Field><Field label="Phone"><input className="field" value={form.phone} onChange={e=>set('phone',e.target.value)} placeholder="+63"/></Field><Field label="Address"><input className="field" value={form.address} onChange={e=>set('address',e.target.value)} placeholder="City, province"/></Field><Field label="Tax ID"><input className="field" value={form.taxId} onChange={e=>set('taxId',e.target.value)} placeholder="TIN"/></Field><Field label="Payment terms"><Select value={form.terms} onChange={v=>set('terms',v)} options={['Due on receipt','Net 15','Net 30','Net 45','Net 60']} placeholder="Select terms"/></Field></div><Field label="Notes"><textarea rows="3" className="field resize-none" value={form.notes} onChange={e=>set('notes',e.target.value)} placeholder="Internal supplier notes..."/></Field>{error&&<p className="text-xs text-rose-600">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={()=>onOpenChange(false)}>Cancel</Button><Button type="submit">Add supplier</Button></div></form></Modal> }
 
@@ -43,7 +45,7 @@ export function PurchaseOrderDetails() {
         <Button variant="secondary" disabled={isMutating} onClick={() => setConfirmCancel(true)}>Cancel order</Button>}
       {order.status === 'Draft' && can(user, 'purchasing.CREATE') && <Button disabled={isMutating} onClick={()=>orderAction(order.id,'submit')}>Submit for approval</Button>}
       {order.status === 'Pending Approval' && can(user, 'purchasing.APPROVE') && (!order.linkedProject || can(user, 'procurement_projects.APPROVE_PURCHASE')) && <Button disabled={isMutating} onClick={()=>orderAction(order.id,'approve')}>Approve order</Button>}
-      {['Approved','Ordered','Partial'].includes(order.status) && <Button icon={PackageCheck}
+      {receivableOrderStatuses.includes(order.status) && canReceiveOrder(user, order) && <Button icon={PackageCheck}
         onClick={()=>navigate(`/procurement/receiving/${order.id}`)}>Receive items</Button>}
     </>}/>
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_330px]">
@@ -86,4 +88,125 @@ export function PurchaseOrderDetails() {
   </>
 }
 
-export function Receiving({detail=false}) { const navigate=useNavigate(),{id}=useParams(),{orders,products,receiveOrder,isMutating}=useInventory(),[quantities,setQuantities]=useState({}),[serialInputs,setSerialInputs]=useState({}),[error,setError]=useState(''); const openOrders=orders.filter(o=>['Approved','Ordered','Partial'].includes(o.status)); const order=orders.find(o=>o.id===id); const receive=()=>{if(!order)return;const invalid=order.lines.some(l=>Number(quantities[l.productId]||0)>l.quantity-l.received);if(invalid){setError('Receive quantity cannot exceed remaining units.');return}receiveOrder(order.id,quantities,serialInputs).then(success=>{if(success){setQuantities({});setSerialInputs({});setError('');navigate('/procurement/receiving')}})}; if(!detail)return <><PageHeader eyebrow="Procurement" title="Receiving" subtitle="Receive products against open purchase orders and update stock."/><DataTable rows={openOrders} columns={[{key:'number',label:'PO Number',render:o=><span className="font-bold text-brand-600">{o.number}</span>},{key:'supplier',label:'Supplier'},{key:'warehouse',label:'Warehouse'},{key:'items',label:'Expected Items'},{key:'expected',label:'Expected Delivery',render:o=>shortDate(o.expected)},{key:'status',label:'Status',render:o=><Badge>{o.status}</Badge>},{key:'action',label:'',sortable:false,render:o=><Button size="sm" onClick={()=>navigate(`/procurement/receiving/${o.id}`)}>Receive</Button>}]} emptyTitle="All orders are received" emptyDescription="New purchase orders will appear here when they are ready for receiving."/></>; if(!order)return <><PageHeader title="Purchase order not found"/><Button onClick={()=>navigate('/procurement/receiving')}>Back to receiving</Button></>; return <><button onClick={()=>navigate('/procurement/receiving')} className="mb-5 flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft size={14}/>Back to receiving</button><PageHeader eyebrow="Procurement" title="Receive Purchase Order" subtitle="Record delivered quantities and serial numbers before updating inventory." actions={<Badge>{order.status}</Badge>}/><div className="mb-5 grid gap-3 sm:grid-cols-4"><Card className="p-4"><div className="text-xs subtle">PO Number</div><div className="mt-2 text-sm font-bold">{order.number}</div></Card><Card className="p-4"><div className="text-xs subtle">Supplier</div><div className="mt-2 text-sm font-bold">{order.supplier}</div></Card><Card className="p-4"><div className="text-xs subtle">Warehouse</div><div className="mt-2 text-sm font-bold">{order.warehouse}</div></Card><Card className="p-4"><div className="text-xs subtle">Expected Items</div><div className="mt-2 text-sm font-bold">{order.lines.length} product lines</div></Card></div><Card className="overflow-hidden"><div className="p-5"><h2 className="font-display text-base font-bold">Items to receive</h2></div><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead className="table-head"><tr>{['Product','Ordered','Previously Received','Receive Now','Remaining'].map(h=><th key={h} className="px-5 py-3 text-[10px] font-bold uppercase tracking-[.07em]">{h}</th>)}</tr></thead><tbody>{order.lines.map(l=>{const p=products.find(p=>p.id===l.productId),remaining=l.quantity-l.received;return <tr key={l.productId} className="table-row border-t"><td className="px-5 py-4"><ProductCell product={p}/>{p?.serialTracking&&<div className="mt-3"><label className="mb-1 block text-[11px] font-semibold subtle">Serial numbers (one per received unit)</label><ScanInput serial disabled={isMutating||remaining===0} label={`Scan received serial for ${p.sku}`} onScan={value=>{const existing=(serialInputs[l.productId]||"").split(/[\n,]+/).map(s=>s.trim()).filter(Boolean); if(existing.includes(value)){setError("Serial already scanned for this product.");return}setSerialInputs(s=>({...s,[l.productId]:[...existing,value].join("\n")}));setQuantities(s=>({...s,[l.productId]:existing.length+1}))}}/><textarea rows="2" className="field mt-2 max-w-xs resize-none !text-xs" value={serialInputs[l.productId]||''} onChange={e=>setSerialInputs(s=>({...s,[l.productId]:e.target.value}))} placeholder="Enter serial numbers for received units"/></div>}</td><td className="px-5 py-4">{l.quantity}</td><td className="px-5 py-4">{l.received}</td><td className="px-5 py-4"><input type="number" min="0" max={remaining} className="field !w-24" value={quantities[l.productId]??''} onChange={e=>setQuantities(s=>({...s,[l.productId]:e.target.value}))} placeholder="0"/></td><td className="px-5 py-4 font-semibold">{remaining}</td></tr>})}</tbody></table></div><div className="flex flex-wrap items-center justify-end gap-3 border-t divider p-5">{error&&<span className="mr-auto text-xs text-rose-600">{error}</span>}<Button variant="secondary" onClick={()=>navigate('/procurement/receiving')}>Cancel</Button><Button icon={PackageCheck} disabled={isMutating} loading={isMutating} onClick={receive}>{isMutating?'Receiving…':'Receive Items'}</Button></div></Card></> }
+const receivableOrderStatuses = ['Approved', 'Ordered', 'Partial']
+
+function canReceiveOrder(user, order) {
+  return can(user, 'purchasing.EDIT') && (!order.linkedProject || can(user, 'procurement_projects.RECEIVE'))
+}
+
+export function Receiving({ detail = false }) {
+  const navigate = useNavigate()
+  const { id } = useParams()
+  const { orders, user } = useInventory()
+  if (detail) {
+    const order = orders.find(row => row.id === id)
+    if (!order) return <><PageHeader title="Purchase order not found"/><Button onClick={() => navigate('/procurement/receiving')}>Back to receiving</Button></>
+    return <ReceiveOrderForm key={order.id} order={order}/>
+  }
+  return <>
+    <PageHeader eyebrow="Procurement" title="Receiving" subtitle="Receive products against open purchase orders and update stock."/>
+    <DataTable rows={orders.filter(order => receivableOrderStatuses.includes(order.status))} columns={[
+      { key: 'number', label: 'PO Number', render: order => <span className="font-bold text-brand-600">{order.number}</span> },
+      { key: 'supplier', label: 'Supplier' },
+      { key: 'warehouse', label: 'Warehouse' },
+      { key: 'items', label: 'Expected Items' },
+      { key: 'expected', label: 'Expected Delivery', render: order => shortDate(order.expected) },
+      { key: 'status', label: 'Status', render: order => <Badge>{order.status}</Badge> },
+      { key: 'action', label: '', sortable: false, render: order => canReceiveOrder(user, order) &&
+        <Button size="sm" onClick={() => navigate('/procurement/receiving/' + order.id)}>Receive</Button> },
+    ]} emptyTitle="All orders are received" emptyDescription="New purchase orders will appear here when they are ready for receiving."/>
+  </>
+}
+
+function ReceiveOrderForm({ order }) {
+  const navigate = useNavigate()
+  const { products, receiveOrder, isMutating, user } = useInventory()
+  const [quantities, setQuantities] = useState({})
+  const [serialInputs, setSerialInputs] = useState({})
+  const [error, setError] = useState('')
+  const receipt = useReceiptAttempt()
+  const sending = useRef(false)
+  const canPost = canReceiveOrder(user, order) && (receipt.uncertain || receivableOrderStatuses.includes(order.status))
+  const editDisabled = !canPost || isMutating || receipt.uncertain
+
+  async function receive(event) {
+    event.preventDefault()
+    if (sending.current || !canPost) return
+    setError('')
+    let payload
+    if (!receipt.uncertain) {
+      const lines = order.lines.map(line => ({ ...line, entered: Number(quantities[line.productId] || 0) }))
+      if (lines.some(line => !Number.isInteger(line.entered) || line.entered < 0 || line.entered > line.quantity - line.received)) {
+        setError('Enter whole quantities within the remaining units.')
+        return
+      }
+      const items = lines.filter(line => line.entered > 0).map(line => ({
+        purchaseOrderItemId: line.id, quantity: line.entered, expectedReceivedQuantity: line.received,
+        serialNumbers: splitSerials(serialInputs[line.productId] || '')
+      }))
+      if (!items.length) { setError('Enter a quantity for at least one product.'); return }
+      payload = { items }
+    }
+
+    sending.current = true
+    try {
+      await receipt.post(payload, body => receiveOrder(order.id, body))
+      navigate('/procurement/receiving')
+    } catch (failure) { setError(errorText(failure)) }
+    finally { sending.current = false }
+  }
+
+  return <>
+    <button onClick={() => navigate('/procurement/receiving')} className="mb-5 flex items-center gap-2 text-xs font-semibold subtle hover:text-brand-600"><ArrowLeft size={14}/>Back to receiving</button>
+    <PageHeader eyebrow="Procurement" title="Receive Purchase Order" subtitle="Record delivered quantities and serial numbers before updating inventory." actions={<Badge>{order.status}</Badge>}/>
+    <div className="mb-5 grid gap-3 sm:grid-cols-4">
+      {[['PO Number', order.number], ['Supplier', order.supplier], ['Warehouse', order.warehouse], ['Expected Items', order.lines.length + ' product lines']].map(([label, value]) =>
+        <Card className="p-4" key={label}><div className="text-xs subtle">{label}</div><div className="mt-2 text-sm font-bold">{value}</div></Card>)}
+    </div>
+    <Card className="overflow-hidden">
+      <form onSubmit={receive}>
+        <div className="p-5"><h2 className="font-display text-base font-bold">Items to receive</h2></div>
+        <fieldset disabled={editDisabled}>
+          <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs">
+            <thead className="table-head"><tr>{['Product', 'Ordered', 'Previously Received', 'Receive Now', 'Remaining'].map(label =>
+              <th key={label} className="px-5 py-3 text-[10px] font-bold uppercase tracking-[.07em]">{label}</th>)}</tr></thead>
+            <tbody>{order.lines.map(line => {
+              const product = products.find(row => row.id === line.productId)
+              const remaining = line.quantity - line.received
+              return <tr key={line.id} className="table-row border-t">
+                <td className="px-5 py-4"><ProductCell product={product}/>
+                  {product?.serialTracking && <div className="mt-3">
+                    <span className="mb-1 block text-[11px] font-semibold subtle">Serial numbers (one per received unit)</span>
+                    <ScanInput serial disabled={editDisabled || remaining === 0} label={'Scan received serial for ' + product.sku} onScan={value => {
+                      const existing = splitSerials(serialInputs[line.productId] || '')
+                      if (existing.includes(value)) { setError('Serial already scanned for this product.'); return }
+                      setSerialInputs(previous => ({ ...previous, [line.productId]: [...existing, value].join('\n') }))
+                      setQuantities(previous => ({ ...previous, [line.productId]: existing.length + 1 }))
+                    }}/>
+                    <textarea aria-label={'Serial numbers for ' + product.sku} rows="2" disabled={remaining === 0} className="field mt-2 max-w-xs resize-none !text-xs"
+                      value={serialInputs[line.productId] || ''} onChange={event => setSerialInputs(previous => ({ ...previous, [line.productId]: event.target.value }))}
+                      placeholder="Enter serial numbers for received units"/>
+                  </div>}
+                </td>
+                <td className="px-5 py-4">{line.quantity}</td>
+                <td className="px-5 py-4">{line.received}</td>
+                <td className="px-5 py-4"><input aria-label={'Receive quantity for ' + (product?.sku || line.productId)} type="number" min="0" max={remaining}
+                  disabled={remaining === 0} className="field !w-24" value={quantities[line.productId] ?? ''}
+                  onChange={event => setQuantities(previous => ({ ...previous, [line.productId]: event.target.value }))} placeholder="0"/></td>
+                <td className="px-5 py-4 font-semibold">{remaining}</td>
+              </tr>
+            })}</tbody>
+          </table></div>
+        </fieldset>
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t divider p-5">
+          <div className="mr-auto space-y-1">
+            {receipt.uncertain && <p role="status" className="text-xs subtle">No receipt response was confirmed. Retry the same receipt to check whether it was recorded.</p>}
+            {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
+          </div>
+          <Button type="button" variant="secondary" disabled={isMutating} onClick={() => navigate('/procurement/receiving')}>Cancel</Button>
+          {canPost && <Button type="submit" icon={PackageCheck} loading={isMutating}>{receipt.uncertain ? 'Retry receipt' : 'Receive Items'}</Button>}
+        </div>
+      </form>
+    </Card>
+  </>
+}

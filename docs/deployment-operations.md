@@ -6,11 +6,13 @@ Phase 15 prepares operational controls. Phase 16 automated release coverage pass
 
 ## Runtime and configuration
 
-Use Node.js 22 or newer; development acceptance uses Node 24.14.0. Keep the existing MySQL 8 and npm lockfiles. Install backend/frontend independently with `npm ci`. Secrets and uploaded files are not source artifacts.
+Use Node.js 24 LTS for local development, CI, Docker, and the Vercel build. Install each repository with `npm ci` and generate the backend Prisma Client with `npm run prisma:generate` after an install or schema change. Keep MySQL 8 for the backend fixture and deployment. [Node.js release schedule](https://github.com/nodejs/Release#release-schedule)
 
 Required backend configuration: `DATABASE_URL`, distinct random `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` of at least 32 characters, `FRONTEND_URL` containing explicit origins, and `PORT`. In production set `NODE_ENV=production`, HTTPS frontend origins and HTTPS termination; secure cookies are enforced. Set `TRUST_PROXY_HOPS` only to the exact trusted reverse-proxy hop count (0 by default). Forward Authorization/Cookie headers and do not expose the API directly around a trusted proxy.
 
 Frontend `VITE_API_URL` is a build-time public API URL. Prefer the same HTTPS origin for frontend and API; refresh cookies use SameSite=Lax. Cross-site hosting requires a separately reviewed cookie/CSRF configuration. Never put credentials in a VITE variable. Build with `npm run build`, serve `dist` with SPA fallback, and proxy `/api` and public product images `/uploads`. Private attachments are downloaded through authenticated `/api/attachments/files/:id`, never a static storage directory. Do not serve `.private-storage`, backups, runtime fixtures or `.env`.
+
+The Frontend CI workflow runs tests and builds with the `STAGING_API_URL` repository variable. Its default uses a reserved staging placeholder. Set Vercel's Preview `VITE_API_URL` to the isolated staging API when running preview acceptance. Put the frontend and API on the same site or use a staging same-origin proxy to exercise refresh cookies with disposable users. Use the [paired release verifier](https://github.com/Soozu/inventory-cybence-backend/blob/main/docs/release-acceptance.md) to test the exact frontend and backend candidates before approving a release.
 
 Persistent writable paths: existing public `uploads`, `ATTACHMENT_STORAGE_DIR` for private attachments, and a separate `BACKUP_STORAGE_DIR`. Use restrictive directory permissions/Windows ACLs, durable volumes and encrypted host/offsite backups. POSIX file modes alone do not set Windows ACLs. Run the API with a least-privilege OS account.
 
