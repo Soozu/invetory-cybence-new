@@ -1,193 +1,172 @@
-import { useState } from 'react'
-import { Download, Plus, Trash2, Upload } from 'lucide-react'
-import ServerTable from '../../components/ServerTable.jsx'
-import { Button, Card, LoadingSkeleton, Modal, PageHeader } from '../../components/ui.jsx'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ArrowLeft, CheckCircle2, Download, Pencil, Plus, ReceiptText, X } from 'lucide-react'
+import ScanDocumentButton from '../../components/DocumentScanner.jsx'
+import ServerPagination from '../../components/ServerPagination.jsx'
+import { Button, IconButton, PageHeader } from '../../components/ui.jsx'
+import { pesoAmount } from '../../lib/format.js'
+import { receiptFilename, verifyReceiptDownload } from '../../lib/purchaseReceipt.js'
 import { DocumentError } from './DocumentActions.jsx'
-import { DateFilters, SearchField, SortField } from './TrackingFilters.jsx'
+import { SearchField } from './TrackingFilters.jsx'
 import { downloadExport, trackingPath, trackingRequest, useTrackingResource } from './documentTracking.js'
+import PurchaseReceiptForm from './PurchaseReceiptForm.jsx'
+import './receiptRegister.css'
 
-const registers = { EXPENSES: 'Expenses', 'SALES INVOICE': 'Sales invoices', 'SERVICE INVOICE': 'Service invoices' }
-const receiptTypes = ['Sales invoice', 'Service invoice', 'Collection receipt', 'Delivery receipt', 'Cash invoice', 'Order slip', 'Quotation']
+const shortDate = new Intl.DateTimeFormat('en-PH', { timeZone:'UTC', month:'short', day:'numeric' })
+const emptyFilters = { q:'', year:'', from:'', to:'' }
 
-function ReceiptField({ label, ...input }) {
-  return <label className="block text-sm font-semibold">
-    {label}
-    <input className="field mt-1 w-full" {...input} />
-  </label>
-}
-
-function ReceiptForm({ register, saved, close }) {
-  const [requestKey] = useState(() => crypto.randomUUID())
-  const [busy, setBusy] = useState(false)
+function ReceiptTable({ payload, filtered, clear, open, canScan }) {
+  const [downloading, setDownloading] = useState('')
   const [error, setError] = useState('')
 
-  async function submit(event) {
-    event.preventDefault()
-    const fields = Object.fromEntries(new FormData(event.currentTarget))
-    setBusy(true)
+  async function download(row) {
+    setDownloading(row.id)
     setError('')
     try {
-      await trackingRequest('/receipts', { method: 'POST', body: { ...fields, register, requestKey } })
-      saved()
+      const blob = await trackingRequest('/receipts/' + row.id + '/scan', { responseType:'blob', timeoutMs:60000 })
+      await verifyReceiptDownload(blob)
+      downloadExport({ blob, filename:receiptFilename(row) })
     } catch (failure) { setError(failure.message) }
-    finally { setBusy(false) }
+    finally { setDownloading('') }
   }
 
-  return <Modal open title="New receipt entry" description={registers[register]} onOpenChange={open => { if (!open && !busy) close() }}>
-    <form onSubmit={submit} className="space-y-4">
-      {error && <DocumentError message={error} />}
-      <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-        <ReceiptField label="Date" name="date" type="date" min="1901-01-01" max="9999-12-31" />
-        <ReceiptField label="Company" name="company" maxLength={255} required />
-        {register === 'EXPENSES' && <ReceiptField label="DR no." name="deliveryNumber" maxLength={100} />}
-        <ReceiptField label="Receipt #" name="receiptNumber" maxLength={100} />
-        {register === 'EXPENSES' && <>
-          <ReceiptField label="Receipt type" name="receiptType" maxLength={100} list="receipt-register-types" />
-          <datalist id="receipt-register-types">{receiptTypes.map(type => <option key={type} value={type} />)}</datalist>
-        </>}
-        <ReceiptField label="Amount" name="amount" inputMode="decimal" pattern="-?[0-9]{1,12}(\.[0-9]{1,2})?" placeholder="0.00" />
-        <label className="block text-sm font-semibold sm:col-span-2">Details
-          <textarea className="field mt-1 min-h-20 w-full py-2" name="details" maxLength={2000} />
-        </label>
-      </fieldset>
-      <div className="flex justify-end"><Button type="submit" loading={busy}>Save receipt</Button></div>
-    </form>
-  </Modal>
+  const count = payload.pagination.total
+  return <>
+    {error && <DocumentError message={error}/>}
+    <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-4 sm:px-5">
+      <h2 className="font-display text-base font-bold tracking-tight">{count} {count === 1 ? 'receipt' : 'receipts'}</h2>
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <span className="text-xs font-medium subtle">{filtered ? 'Matching purchases' : 'Total purchases'}</span>
+        <strong className="font-display text-xl tracking-tight tabular-nums">{pesoAmount(payload.totalAmount)}</strong>
+      </div>
+    </div>
+    <table aria-label="Cybence purchase receipts" className="receipt-table">
+      <thead className="table-head"><tr>
+        <th scope="col">Year</th><th scope="col">Date</th><th scope="col">Supplier &amp; purchase</th>
+        <th scope="col">Receipt no.</th><th scope="col" className="text-right">Amount</th>
+        <th scope="col" className="text-center">Scan</th><th scope="col"><span className="sr-only">Edit</span></th>
+      </tr></thead>
+      <tbody>
+        {payload.data.map(row => <tr key={row.id} className="table-row">
+          <td className="receipt-year">{row.year}</td>
+          <td className="receipt-date"><time dateTime={row.date}>{shortDate.format(new Date(row.date + 'T00:00:00Z'))}</time></td>
+          <td className="receipt-supplier"><strong>{row.supplier}</strong>
+            {row.details && <p className="mt-1 whitespace-pre-wrap text-xs subtle">{row.details}</p>}
+          </td>
+          <td className="receipt-reference">{row.receiptNumber || '—'}</td>
+          <td className="receipt-amount">{pesoAmount(row.amount)}</td>
+          <td className="receipt-pdf">
+            {row.hasScan ? <Button variant="ghost" size="sm" icon={Download} title="Download receipt PDF"
+              className="!text-[var(--accent)]" disabled={!!downloading} loading={downloading === row.id} onClick={() => download(row)}>PDF</Button>
+              : canScan ? <ScanDocumentButton singleReceipt allowPrinter onReceipts={batches => open(row, batches)}/> : '—'}
+          </td>
+          <td className="receipt-edit"><IconButton label={'Edit receipt from ' + row.supplier} icon={Pencil} onClick={() => open(row)}/></td>
+        </tr>)}
+      </tbody>
+    </table>
+    {!count && <div className="flex flex-col items-center gap-2 border-t divider px-5 py-12 text-center">
+      <ReceiptText aria-hidden="true" className="mb-2 text-[var(--accent)]" size={36} strokeWidth={1.5}/>
+      <h3 className="font-display text-base font-bold">{filtered ? 'No matching receipts' : 'Add your first purchase'}</h3>
+      {filtered ? <Button variant="secondary" onClick={clear}>Clear filters</Button>
+        : <p className="max-w-sm text-sm leading-relaxed subtle">{canScan ? 'Scan an old receipt or enter it by hand.' : 'Choose New receipt to enter a purchase.'} Use the date on the receipt to file it under the right year.</p>}
+    </div>}
+  </>
 }
 
 export default function ReceiptRegister() {
-  const [register, setRegister] = useState('EXPENSES')
   const [search, setSearch] = useState('')
-  const [query, setQuery] = useState('')
-  const [filters, setFilters] = useState({ from: '', to: '', receiptType: '' })
-  const [sort, setSort] = useState('newest')
+  const [filters, setFilters] = useState(emptyFilters)
   const [page, setPage] = useState(1)
-  const [adding, setAdding] = useState(false)
+  const [item, setItem] = useState(null)
   const [notice, setNotice] = useState('')
-  const [error, setError] = useState('')
-  const [working, setWorking] = useState('')
-  const [deleteTarget, setDeleteTarget] = useState(null)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState('')
-  const resource = useTrackingResource(trackingPath('/receipts', { register, q: query, page, sort, ...filters }))
+  const [options, setOptions] = useState(null)
+  const resource = useTrackingResource(trackingPath('/receipts', { ...filters, page }))
+  const payload = resource.data
+  // Keep scan controls mounted while a new search is loading.
+  useEffect(() => {
+    if (payload) setOptions({ years:payload.years, policy:payload.policy })
+  }, [payload])
+  const canScan = options?.policy.extensions.includes('pdf')
+  const filtered = Object.values(filters).some(Boolean)
+  const { year, from, to } = filters
 
-  function clearFilters() {
-    setSearch(''); setQuery(''); setPage(1)
-    setFilters({ from: '', to: '', receiptType: '' })
-  }
-  const columns = [
-    { key: 'date', label: 'Date', render: row => row.date?.slice(0, 10) || '—' },
-    { key: 'company', label: 'Company' },
-    ...(register === 'EXPENSES' ? [{ key: 'deliveryNumber', label: 'DR no.' }] : []),
-    { key: 'receiptNumber', label: 'Receipt #' },
-    ...(register === 'EXPENSES' ? [{ key: 'receiptType', label: 'Receipt type' }] : []),
-    { key: 'amount', label: 'Amount' },
-    { key: 'details', label: 'Details' },
-    { key: 'actions', label: 'Actions', render: row => <Button size="sm" variant="secondary" icon={Trash2} onClick={() => {
-      setDeleteError('')
-      setDeleteTarget(row)
-    }}>Delete</Button> },
-  ]
+  useEffect(() => {
+    if (filters.q === search.trim()) return
+    const timer = setTimeout(() => {
+      setFilters(current => ({ ...current, q:search.trim() }))
+      setPage(1)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [search, filters.q])
 
-  async function deleteReceipt() {
-    setDeleting(true)
-    setDeleteError('')
-    try {
-      await trackingRequest(`/receipts/${deleteTarget.id}`, { method: 'DELETE' })
-      if (resource.data?.data.length === 1 && page > 1) setPage(previous => previous - 1)
-      setDeleteTarget(null)
-      setNotice('Receipt deleted.')
-      resource.reload()
-    } catch (failure) { setDeleteError(failure.message) }
-    finally { setDeleting(false) }
-  }
-
-  async function importWorkbook(event) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    const body = new FormData()
-    body.set('file', file)
-    body.set('register', register)
-    setWorking('import')
+  function apply(values) {
+    setFilters(current => ({ ...current, ...values }))
+    setPage(1)
     setNotice('')
-    setError('')
-    try {
-      const { data } = await trackingRequest('/receipts/import', { method: 'POST', body, timeoutMs: 60_000 })
-      clearFilters()
-      resource.reload()
-      setNotice(`Imported ${data.imported} ${data.imported === 1 ? 'receipt' : 'receipts'}. Skipped ${data.skipped} matching rows.`)
-    } catch (failure) { setError(failure.message) }
-    finally { setWorking('') }
+  }
+  function clear() {
+    setSearch('')
+    apply(emptyFilters)
+  }
+  function open(row = null, batches = []) {
+    setItem({ row, batches, index:0, saved:0, policy:options.policy })
+    setNotice('')
+  }
+  function advance(didSave = false) {
+    setItem(current => current.index + 1 < current.batches.length
+      ? { ...current, index:current.index + 1, saved:current.saved + Number(didSave) } : null)
+  }
+  function saved(row) {
+    const batch = item.batches.length > 1
+    if (!item.row || item.row.date !== row.date) {
+      setSearch('')
+      apply(batch ? emptyFilters : { ...emptyFilters, year:row.year })
+    }
+    setNotice(batch ? (item.saved + 1) + ' of ' + item.batches.length + ' receipts saved.'
+      : row.supplier + ' saved under ' + row.year + '.')
+    resource.reload()
+    advance(true)
   }
 
-  async function exportRegister(format) {
-    setWorking(format)
-    setError('')
-    try {
-      const blob = await trackingRequest(`/receipts/export/${format}`, { responseType: 'blob', timeoutMs: 60_000 })
-      downloadExport({ blob, filename: `receipt-register.${format}` })
-    } catch (failure) { setError(failure.message) }
-    finally { setWorking('') }
-  }
-
-  return <>
-    <PageHeader title="Receipt register" actions={<>
-      <label className="relative inline-flex cursor-pointer items-center gap-2 rounded-lg border divider px-3 py-2 text-sm font-semibold focus-within:ring-2 focus-within:ring-brand-500">
-        <Upload size={16} aria-hidden="true" /> {working === 'import' ? 'Importing…' : 'Import Excel'}
-        <input className="sr-only" type="file" accept=".xlsx" disabled={Boolean(working)} onChange={importWorkbook} />
-      </label>
-      <Button variant="secondary" icon={Download} onClick={() => exportRegister('xlsx')} loading={working === 'xlsx'} disabled={Boolean(working)}>Export Excel</Button>
-      <Button variant="secondary" icon={Download} onClick={() => exportRegister('pdf')} loading={working === 'pdf'} disabled={Boolean(working)}>Export PDF</Button>
-      <Button icon={Plus} onClick={() => { setAdding(true); setNotice('') }}>New receipt</Button>
-    </>} />
-    <Card className="mb-5 p-4">
-      <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); setPage(1); setQuery(search.trim()) }}>
-        <label className="text-sm font-semibold">Register
-          <select className="field mt-1 block min-w-40" value={register} onChange={event => {
-            setRegister(event.target.value); clearFilters(); setNotice('')
-          }}>
-            {Object.entries(registers).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+  return <div className="purchase-register min-w-0">
+    <Link to="/documents" className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold subtle hover:underline">
+      <ArrowLeft size={14}/>Documents
+    </Link>
+    <PageHeader title="Purchase receipts" subtitle="Track what Cybence bought by supplier and purchase date." actions={<>
+      <Button variant={canScan ? 'secondary' : 'primary'} icon={Plus} disabled={!options} onClick={() => open()}>New receipt</Button>
+      {canScan && <ScanDocumentButton allowPrinter onReceipts={batches => open(null,batches)}/>}
+    </>}/>
+    {notice && <div role="status" className="mb-3 flex items-center gap-2 rounded-xl bg-emerald-500/10 px-4 py-1 text-sm text-emerald-800 dark:text-emerald-300">
+      <CheckCircle2 size={17} className="shrink-0"/><span className="[overflow-wrap:anywhere]">{notice}</span>
+      <IconButton className="ml-auto" icon={X} label="Dismiss" onClick={() => setNotice('')}/>
+    </div>}
+    <section className="panel overflow-hidden" aria-label="Purchase register">
+      <div className="receipt-filters border-b divider p-4 sm:p-5">
+        <SearchField label="Search receipts" value={search} onChange={value => { setSearch(value); setNotice('') }}
+          placeholder="Supplier, receipt no. or item" maxLength={191}/>
+        <label>Year
+          <select className="field mt-1.5 block" value={year} onChange={event => apply({ year:event.target.value, from:'', to:'' })}>
+            <option value="">All years</option>
+            {[...new Set([year, ...(options?.years || [])])].filter(Boolean).sort().reverse().map(value => <option key={value}>{value}</option>)}
           </select>
         </label>
-        <SearchField label="Search receipts" value={search} onChange={setSearch} placeholder="Company, reference, or details" />
-        {register === 'EXPENSES' && <label className="block text-xs font-semibold">Receipt type
-          <input className="field mt-1.5 block" list="receipt-filter-types" value={filters.receiptType} maxLength={100}
-            onChange={event => { setFilters(previous => ({ ...previous, receiptType: event.target.value })); setPage(1) }} placeholder="All receipt types" />
-          <datalist id="receipt-filter-types">{receiptTypes.map(type => <option key={type} value={type} />)}</datalist>
-        </label>}
-        <DateFilters {...filters} onChange={(field, value) => {
-          setFilters(previous => ({ ...previous, [field]: value })); setPage(1)
-        }} />
-        <SortField name="Company" date="Receipt date" value={sort} onChange={value => { setSort(value); setPage(1) }} />
-        <Button type="submit" variant="secondary">Search</Button>
-        <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>
-      </form>
-    </Card>
-    {notice && <p className="mb-4 text-sm text-brand-600" role="status">{notice}</p>}
-    {error && <DocumentError message={error} />}
-    {resource.loading ? <LoadingSkeleton rows={5} /> : resource.error
-      ? <DocumentError message={resource.error} onRetry={resource.reload} />
-      : resource.data && <ServerTable rows={resource.data.data} columns={columns} pagination={resource.data.pagination}
-        onPage={setPage} emptyTitle="No receipts found" emptyDescription="Add a receipt or try a different search." />}
-    {adding && <ReceiptForm register={register} close={() => setAdding(false)} saved={() => {
-      setAdding(false); clearFilters()
-      setNotice(`Receipt saved to ${registers[register]}.`)
-      resource.reload()
-    }} />}
-    {deleteTarget && <Modal open title="Delete this receipt?" description="This permanently removes the entry from the Receipt Register."
-      onOpenChange={open => { if (!open && !deleting) setDeleteTarget(null) }}
-      footer={<>
-        <Button variant="secondary" disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancel</Button>
-        <Button variant="danger" icon={Trash2} loading={deleting} onClick={deleteReceipt}>Delete receipt</Button>
-      </>}>
-      <p className="break-all text-sm font-semibold">{deleteTarget.company}</p>
-      <p className="text-sm subtle">
-        {[deleteTarget.receiptNumber && `Receipt # ${deleteTarget.receiptNumber}`,
-          deleteTarget.deliveryNumber && `DR no. ${deleteTarget.deliveryNumber}`, deleteTarget.date?.slice(0, 10)]
-          .filter(Boolean).join(' · ') || registers[deleteTarget.register]}
-      </p>
-      {deleteError && <DocumentError message={deleteError} />}
-    </Modal>}
-  </>
+        <label>From
+          <input className="field mt-1.5 block" type="date" min="1900-01-01" max={to || '9999-12-31'} value={from}
+            onChange={event => apply({ year:'', from:event.target.value })}/>
+        </label>
+        <label>To
+          <input className="field mt-1.5 block" type="date" min={from || '1900-01-01'} max="9999-12-31" value={to}
+            onChange={event => apply({ year:'', to:event.target.value })}/>
+        </label>
+        <Button variant="ghost" className="mb-1" disabled={!filtered && !search} onClick={clear}>Clear</Button>
+      </div>
+      {resource.loading && <div role="status" className="p-8 text-center text-sm subtle">Loading purchases…</div>}
+      {resource.error && <div className="p-4"><DocumentError message={resource.error} onRetry={resource.reload}/></div>}
+      {payload && <>
+        <ReceiptTable payload={payload} filtered={filtered} clear={clear} open={open} canScan={canScan}/>
+        {payload.pagination.totalPages > 1 && <ServerPagination pagination={payload.pagination} page={page} onChange={setPage}/>}
+      </>}
+    </section>
+    {item && <PurchaseReceiptForm key={item.index} item={item} saved={saved} skip={() => advance()} close={() => setItem(null)}/>}
+  </div>
 }

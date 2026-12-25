@@ -1,13 +1,15 @@
 import GlobalSearch from '../components/GlobalSearch.jsx'
 import { supportsCompanyArchive, supportsReceiptRegister } from '../lib/apiFeatures.js'
 import { RecordAttachments } from '../components/AttachmentPanel.jsx'
+import RouteErrorBoundary from '../components/RouteErrorBoundary.jsx'
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import { Activity, ArrowLeftRight, Bell, Blocks, Boxes, ChartNoAxesCombined, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleHelp, ClipboardList, FileClock, FileText, FolderTree, HardDrive, LayoutDashboard, Menu, Moon, Package, PackageCheck, PackageMinus, Plus, Search, Settings, ShieldCheck, Sun, Tags, Truck, Users, Warehouse, Wrench, X } from 'lucide-react'
 import { useInventory } from '../context/InventoryContext.jsx'
-import { can, routePermission } from '../lib/permissions.js'
-import { currentNavigationItem } from '../lib/navigation.js'
+import { can } from '../lib/permissions.js'
+import { canOpenWorkspacePage, currentNavigationItem, permittedNavigation, workspaceLanding } from '../lib/navigation.js'
+import { sectionsForLocation, shellSections } from '../lib/workspaceSections.js'
 import { ActionMenu, Button, IconButton, LoadingSkeleton, Modal, Toast } from '../components/ui.jsx'
 
 export const navigation = [
@@ -16,7 +18,7 @@ export const navigation = [
   {label:'Document Tracking',items:[
     {label:'Documents',path:'/documents',icon:FileText},
     ...(supportsCompanyArchive ? [{label:'Company Archive',path:'/documents/archive',icon:FolderTree}] : []),
-    ...(supportsReceiptRegister ? [{label:'Receipts',path:'/documents/receipts',icon:ClipboardList}] : []),
+    ...(supportsReceiptRegister ? [{label:'Purchase receipts',path:'/documents/receipts',icon:ClipboardList}] : []),
   ]},
   {label:'Procurement Management',items:[
     {label:'Procurement Overview',path:'/procurement/overview',icon:LayoutDashboard},
@@ -61,6 +63,7 @@ const sidebarGroupIcons = {
   System: Settings
 }
 const hiddenProcurementLinks = new Set(['/procurement/purchase-orders', '/procurement/rfqs', '/procurement/purchase-requests'])
+const navigationFor = user => permittedNavigation(navigation, user, hiddenProcurementLinks)
 
 const sidebarActive = 'bg-[color-mix(in_srgb,var(--accent)_9%,var(--surface))] text-[var(--accent)]'
 const sidebarRow = 'flex w-full hover:bg-[var(--hover)] items-center rounded-[10px] text-left text-[13px] leading-5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500'
@@ -143,15 +146,9 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, mobileTrigger
   const closeButtonRef = useRef(null)
   const { pathname } = useLocation()
   const { user } = useInventory()
-  const permittedNavigation = navigation.map(group => ({
-    ...group,
-    items: group.items.filter(item => {
-      const permission = routePermission(item.path)
-      return !hiddenProcurementLinks.has(item.path) && (!permission || can(user, permission))
-    })
-  })).filter(group => group.items.length)
-  const activeItem = currentNavigationItem(pathname, permittedNavigation)
-  const activeGroup = permittedNavigation.find(group => group.items.includes(activeItem))?.label
+  const visibleNavigation = navigationFor(user)
+  const activeItem = currentNavigationItem(pathname, visibleNavigation)
+  const activeGroup = visibleNavigation.find(group => group.items.includes(activeItem))?.label
   const [expandedGroups, setExpandedGroups] = useState(() => activeGroup ? [activeGroup] : [])
 
   useEffect(() => {
@@ -203,7 +200,7 @@ function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose, mobileTrigger
         </div>
         <nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-3 py-4">
           <ul className="space-y-1">
-            {permittedNavigation.map(group => {
+            {visibleNavigation.map(group => {
               const [firstItem] = group.items
               const dashboard = group.items.length === 1 && firstItem.path === '/'
               if (dashboard) {
@@ -248,12 +245,57 @@ const quickAddActions = {
   '/procurement/suppliers': { label: 'Add supplier', permission: 'suppliers.CREATE', icon: Truck, to: '/procurement/suppliers?add=1' },
 }
 
+function WorkspacePage({ pathname }) {
+  const { user, loadWorkspace } = useInventory()
+  const allowed = canOpenWorkspacePage(user, pathname)
+  const sections = sectionsForLocation(pathname)
+  const [pending, setPending] = useState(sections.length > 0)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    if (!allowed || !sections.length) return
+    let live = true
+    setPending(true)
+    setError('')
+    loadWorkspace(sections).catch(failure => { if (live) setError(failure.message) })
+      .finally(() => { if (live) setPending(false) })
+    return () => { live = false }
+  }, [allowed, sections, loadWorkspace, retry])
+
+  if (!allowed) {
+    const landing = workspaceLanding(navigationFor(user))
+    if (pathname === '/') return <Navigate to={landing} replace/>
+    return <div className="panel space-y-3 p-6" role="alert">
+      <h1 className="text-xl font-bold">Access restricted</h1>
+      <p className="text-sm subtle">Your role does not allow this page.</p>
+      <Link className="inline-block text-sm font-semibold text-brand-600" to={landing}>Go to your workspace</Link>
+    </div>
+  }
+  if (error) return <div className="panel space-y-3 p-6" role="alert">
+    <h1 className="text-xl font-bold">Could not load this page’s data</h1>
+    <p className="text-sm subtle">{error}</p>
+    <Button onClick={() => setRetry(value => value + 1)}>Try again</Button>
+  </div>
+  if (pending) return <div aria-busy="true"><LoadingSkeleton rows={6}/></div>
+  return <><Suspense fallback={<LoadingSkeleton rows={6}/>}><Outlet/></Suspense><RecordAttachments/></>
+}
+
 export default function DashboardLayout() {
+  const { toast, user, logout, loadWorkspace } = useInventory()
+  const [shellError, setShellError] = useState('')
+  const [shellRetry, setShellRetry] = useState(0)
+  useEffect(() => {
+    let live = true
+    setShellError('')
+    loadWorkspace(shellSections).catch(failure => { if (live) setShellError(failure.message) })
+    return () => { live = false }
+  }, [user?.id, loadWorkspace, shellRetry])
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const mobileTriggerRef = useRef(null)
   const closeMobileNavigation = useCallback(() => setMobileOpen(false), [])
-  const [dark,setDark]=useState(()=>localStorage.getItem('techstock-theme')==='dark'); const location=useLocation(),quickAdd=quickAddActions[location.pathname],navigate=useNavigate(),{toast,user,logout}=useInventory(); useEffect(()=>{document.documentElement.classList.toggle('dark',dark);localStorage.setItem('techstock-theme',dark?'dark':'light')},[dark]); useEffect(()=>{const handler=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPaletteOpen(true)}if(e.key==='Escape')setPaletteOpen(false)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[]); const item=location.pathname==='/profile/preferences'?{label:'My Preferences',path:'/profile/preferences'}:location.pathname.startsWith('/procurement/receipts/')?{label:'Purchase Receipt',path:'/procurement/receipts'}:location.pathname==='/profile'?{label:'My Profile',path:'/profile'}:location.pathname.startsWith('/serial-numbers/')?{label:'Serial Numbers',path:'/inventory/serial-numbers'}:location.pathname==='/inventory/labels'?{label:'Scan & Labels',path:'/inventory/scanner'}:currentNavigationItem(location.pathname,navigation); const group=location.pathname.startsWith('/procurement/receipts/')?{label:'Procurement'}:location.pathname.startsWith('/profile')?{label:'Account'}:navigation.find(g=>g.items.some(i=>i.path===item?.path)); return <div className="min-h-screen bg-[var(--canvas)]"><ScrollToTop/><Sidebar collapsed={collapsed} onToggle={()=>setCollapsed(v=>!v)} mobileOpen={mobileOpen} onMobileClose={closeMobileNavigation} mobileTriggerRef={mobileTriggerRef}/><div inert={mobileOpen ? '' : undefined} className={`flex min-h-screen flex-col transition-[margin] duration-200 ${collapsed?'lg:ml-[72px]':'lg:ml-[254px]'}`}><header className="sticky top-0 z-20 flex h-[60px] items-center justify-between gap-1 border-b divider bg-[var(--surface)] px-2 sm:h-[68px] sm:gap-3 sm:px-6 xl:px-7"><div className="flex min-w-0 items-center gap-1 sm:gap-3"><IconButton ref={mobileTriggerRef} icon={Menu} label="Open navigation" aria-controls="inventory-sidebar" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)} className="lg:hidden"/><div className="hidden min-w-0 items-center gap-2 text-xs sm:flex"><span className="subtle hidden whitespace-nowrap xl:inline">{group?.label||'Overview'}</span><ChevronRight size={13} className="subtle hidden shrink-0 xl:block"/><span className="truncate font-semibold">{item?.label||'Dashboard'}</span></div><span className="truncate text-[13px] font-semibold sm:hidden">{item?.label||'Dashboard'}</span></div><div className="flex shrink-0 items-center gap-0 min-[380px]:gap-1 sm:gap-2 xl:gap-2.5"><button onClick={()=>setPaletteOpen(true)} className="hidden h-9 w-[min(21vw,252px)] items-center justify-between rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] px-3 text-xs subtle transition hover:border-brand-100 hover:bg-[var(--hover)] md:flex"><span className="flex items-center gap-2"><Search size={15}/>Search anything</span><kbd className="hidden xl:inline-block rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">Ctrl K</kbd></button><IconButton icon={Search} label="Search" onClick={()=>setPaletteOpen(true)} className="md:hidden"/>{quickAdd && can(user,quickAdd.permission)&&<ActionMenu trigger={<Button size="sm" icon={Plus} aria-label="Quick add" className="!px-2.5 sm:!px-3.5"><span className="hidden lg:inline">Quick add</span><ChevronDown size={13} className="hidden lg:block"/></Button>} items={[{...quickAdd,onSelect:()=>navigate(quickAdd.to)}]} />}<NotificationMenu/><IconButton icon={CircleHelp} label="Help" className="hidden sm:inline-flex" onClick={()=>setHelpOpen(true)}/><IconButton icon={dark?Sun:Moon} label={dark?'Switch to light mode':'Switch to dark mode'} onClick={()=>setDark(v=>!v)}/><ActionMenu trigger={<button aria-label="Open profile menu" className="sm:ml-1 flex items-center gap-2 rounded-xl p-1 hover:bg-[var(--hover)]"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white dark:bg-brand-500">{`${user?.firstName?.[0]||""}${user?.lastName?.[0]||""}`}</span><span className="hidden text-left xl:block"><span className="block text-xs font-bold">{user?.firstName} {user?.lastName}</span><span className="block text-[10px] subtle">{user?.role}</span></span><ChevronDown size={13} className="hidden subtle xl:block"/></button>} items={[{label:'My Profile',icon:Users,onSelect:()=>navigate('/profile')},{label:'Sessions',icon:ShieldCheck,onSelect:()=>navigate('/profile/sessions')},{label:'My Preferences',icon:Settings,onSelect:()=>navigate('/profile/preferences')},...(can(user,'settings.VIEW')?[{label:'Account Settings',icon:Settings,onSelect:()=>navigate('/settings')}]:[]),...(can(user,'users.VIEW')?[{label:'Activity',icon:Activity,onSelect:()=>navigate('/management/activity')}]:[]),{separator:true},{label:'Logout',icon:ArrowLeftRight,onSelect:async()=>{await logout();navigate('/login')}}]} /></div></header><main className="mx-auto w-full min-w-0 max-w-[1620px] flex-1 px-4 py-5 sm:px-6 sm:py-6 xl:px-7"><div key={location.pathname} className="page-enter"><Suspense fallback={<LoadingSkeleton rows={6}/>}><Outlet/></Suspense><RecordAttachments/></div></main><footer className="mx-auto w-full max-w-[1620px] px-4 pb-5 text-[11px] subtle sm:px-6 xl:px-7">© 2026 TechStock Inventory <span className="mx-2">·</span> Inventory workspace</footer></div><GlobalSearch open={paletteOpen} onOpenChange={setPaletteOpen}/><Modal open={helpOpen} onOpenChange={setHelpOpen} title="Help & shortcuts" description="Find your way around TechStock Inventory."><div className="space-y-4 text-sm"><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Global search</div><p className="mt-1 text-xs subtle">Press Ctrl + K to find products, serial numbers, purchase requests, RFQs, quotations, orders, receipts, transfers, suppliers, assets and warranty claims.</p></div><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Inventory workflow</div><p className="mt-1 text-xs subtle">Create products, receive purchase orders to add stock, and use Stock Management to record adjustments.</p></div><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Warehouse transfers</div><p className="mt-1 text-xs subtle">Submit a transfer for approval, ship it from the source, then receive it at the destination.</p></div><p className="text-xs subtle">Need more help? Contact your system administrator.</p></div></Modal><Toast toast={toast}/></div> }
+  const [dark,setDark]=useState(()=>localStorage.getItem('techstock-theme')==='dark'); const location=useLocation(),quickAdd=quickAddActions[location.pathname],navigate=useNavigate(); useEffect(()=>{document.documentElement.classList.toggle('dark',dark);localStorage.setItem('techstock-theme',dark?'dark':'light')},[dark]); useEffect(()=>{const handler=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPaletteOpen(true)}if(e.key==='Escape')setPaletteOpen(false)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[]); const item=location.pathname==='/profile/preferences'?{label:'My Preferences',path:'/profile/preferences'}:location.pathname.startsWith('/procurement/receipts/')?{label:'Purchase Receipt',path:'/procurement/receipts'}:location.pathname==='/profile'?{label:'My Profile',path:'/profile'}:location.pathname.startsWith('/serial-numbers/')?{label:'Serial Numbers',path:'/inventory/serial-numbers'}:location.pathname==='/inventory/labels'?{label:'Scan & Labels',path:'/inventory/scanner'}:currentNavigationItem(location.pathname,navigation); const group=location.pathname.startsWith('/procurement/receipts/')?{label:'Procurement'}:location.pathname.startsWith('/profile')?{label:'Account'}:navigation.find(g=>g.items.some(i=>i.path===item?.path)); return <div className="min-h-screen bg-[var(--canvas)]"><ScrollToTop/><Sidebar collapsed={collapsed} onToggle={()=>setCollapsed(v=>!v)} mobileOpen={mobileOpen} onMobileClose={closeMobileNavigation} mobileTriggerRef={mobileTriggerRef}/><div inert={mobileOpen ? '' : undefined} className={`flex min-h-screen flex-col transition-[margin] duration-200 ${collapsed?'lg:ml-[72px]':'lg:ml-[254px]'}`}><header className="sticky top-0 z-20 flex h-[60px] items-center justify-between gap-1 border-b divider bg-[var(--surface)] px-2 sm:h-[68px] sm:gap-3 sm:px-6 xl:px-7"><div className="flex min-w-0 items-center gap-1 sm:gap-3"><IconButton ref={mobileTriggerRef} icon={Menu} label="Open navigation" aria-controls="inventory-sidebar" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)} className="lg:hidden"/><div className="hidden min-w-0 items-center gap-2 text-xs sm:flex"><span className="subtle hidden whitespace-nowrap xl:inline">{group?.label||'Overview'}</span><ChevronRight size={13} className="subtle hidden shrink-0 xl:block"/><span className="truncate font-semibold">{item?.label||'Dashboard'}</span></div><span className="truncate text-[13px] font-semibold sm:hidden">{item?.label||'Dashboard'}</span></div><div className="flex shrink-0 items-center gap-0 min-[380px]:gap-1 sm:gap-2 xl:gap-2.5"><button onClick={()=>setPaletteOpen(true)} className="hidden h-9 w-[min(21vw,252px)] items-center justify-between rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] px-3 text-xs subtle transition hover:border-brand-100 hover:bg-[var(--hover)] md:flex"><span className="flex items-center gap-2"><Search size={15}/>Search anything</span><kbd className="hidden xl:inline-block rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">Ctrl K</kbd></button><IconButton icon={Search} label="Search" onClick={()=>setPaletteOpen(true)} className="md:hidden"/>{quickAdd && can(user,quickAdd.permission)&&<ActionMenu trigger={<Button size="sm" icon={Plus} aria-label="Quick add" className="!px-2.5 sm:!px-3.5"><span className="hidden lg:inline">Quick add</span><ChevronDown size={13} className="hidden lg:block"/></Button>} items={[{...quickAdd,onSelect:()=>navigate(quickAdd.to)}]} />}<NotificationMenu/><IconButton icon={CircleHelp} label="Help" className="hidden sm:inline-flex" onClick={()=>setHelpOpen(true)}/><IconButton icon={dark?Sun:Moon} label={dark?'Switch to light mode':'Switch to dark mode'} onClick={()=>setDark(v=>!v)}/><ActionMenu trigger={<button aria-label="Open profile menu" className="sm:ml-1 flex items-center gap-2 rounded-xl p-1 hover:bg-[var(--hover)]"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white dark:bg-brand-500">{`${user?.firstName?.[0]||""}${user?.lastName?.[0]||""}`}</span><span className="hidden text-left xl:block"><span className="block text-xs font-bold">{user?.firstName} {user?.lastName}</span><span className="block text-[10px] subtle">{user?.role}</span></span><ChevronDown size={13} className="hidden subtle xl:block"/></button>} items={[{label:'My Profile',icon:Users,onSelect:()=>navigate('/profile')},{label:'Sessions',icon:ShieldCheck,onSelect:()=>navigate('/profile/sessions')},{label:'My Preferences',icon:Settings,onSelect:()=>navigate('/profile/preferences')},...(can(user,'settings.VIEW')?[{label:'Account Settings',icon:Settings,onSelect:()=>navigate('/settings')}]:[]),...(can(user,'users.VIEW')?[{label:'Activity',icon:Activity,onSelect:()=>navigate('/management/activity')}]:[]),{separator:true},{label:'Logout',icon:ArrowLeftRight,onSelect:async()=>{await logout();navigate('/login')}}]} /></div></header><main className="mx-auto w-full min-w-0 max-w-[1620px] flex-1 px-4 py-5 sm:px-6 sm:py-6 xl:px-7">{shellError && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border divider p-3 text-sm"><span>Could not load notifications or workspace settings.</span><Button size="sm" variant="secondary" onClick={() => setShellRetry(value => value + 1)}>Retry workspace information</Button></div>}<RouteErrorBoundary key={location.pathname}><div className="page-enter"><WorkspacePage pathname={location.pathname}/></div></RouteErrorBoundary></main><footer className="mx-auto w-full max-w-[1620px] px-4 pb-5 text-[11px] subtle sm:px-6 xl:px-7">© 2026 TechStock Inventory <span className="mx-2">·</span> Inventory workspace</footer></div><GlobalSearch open={paletteOpen} onOpenChange={setPaletteOpen}/><Modal open={helpOpen} onOpenChange={setHelpOpen} title="Help & shortcuts" description="Find your way around TechStock Inventory."><div className="space-y-4 text-sm"><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Global search</div><p className="mt-1 text-xs subtle">Press Ctrl + K to find products, serial numbers, purchase requests, RFQs, quotations, orders, receipts, transfers, suppliers, assets and warranty claims.</p></div><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Inventory workflow</div><p className="mt-1 text-xs subtle">Create products, receive purchase orders to add stock, and use Stock Management to record adjustments.</p></div><div className="rounded-xl bg-[var(--surface-muted)] p-4"><div className="font-semibold">Warehouse transfers</div><p className="mt-1 text-xs subtle">Submit a transfer for approval, ship it from the source, then receive it at the destination.</p></div><p className="text-xs subtle">Need more help? Contact your system administrator.</p></div></Modal><Toast toast={toast}/></div> }
 

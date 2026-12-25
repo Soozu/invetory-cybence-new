@@ -3,8 +3,10 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useInventory } from '../../context/InventoryContext.jsx'
 import { can } from '../../lib/permissions.js'
+import { saveThenRefresh } from '../../lib/workflowWrites.js'
+import { stockSections } from '../../lib/workspaceSections.js'
 import { Badge, Button, Card, Field, LoadingSkeleton, Modal, PageHeader } from '../../components/ui.jsx'
-import { getTransfer, recordTransferArrival, resolveTransferDiscrepancy } from '../../services/transferService.js'
+import { getTransfer, recordTransferArrival, resolveTransferDiscrepancy, transferAction } from '../../services/transferService.js'
 
 const label = value => value.toLowerCase().replaceAll('_', ' ')
 const scans = value => value.split(/\r?\n/).map(row => row.trim()).filter(Boolean)
@@ -30,6 +32,18 @@ export default function TransferDetail() {
   useEffect(() => { setRecord(null); setForm(null); load(); return () => { requests.current++ } }, [id])
   const access = warehouseId => user?.role === 'Administrator' || user?.warehouseIds?.includes(warehouseId)
   const receiving = record && access(record.destinationWarehouseId) && can(user, 'inventory.EDIT') && !record.arrivalClosedAt && ['IN_TRANSIT', 'PARTIAL', 'DISCREPANCY'].includes(record.status)
+  const submittingDraft = record?.status === 'DRAFT' && access(record.sourceWarehouseId) && can(user, 'inventory.EDIT')
+  async function submitDraft() {
+    setPending(true); setError('')
+    try {
+      await saveThenRefresh(() => transferAction(id, 'submit'), changes => {
+        requests.current++
+        setRecord(current => current?.id === id ? { ...current, ...changes } : current)
+        notify('Transfer submitted for approval.')
+      }, () => refreshData(['transfers', 'notifications']), () => notify('Transfer submitted. Reload the overview to see the updated status.', 'warning'))
+    } catch (failure) { setError(failure.message) }
+    finally { setPending(false) }
+  }
   function openArrival() {
     setError(''); setForm({ mode: 'arrival', expectedUpdatedAt: record.updatedAt, finalArrival: false, notes: '', unexpected: [], items: Object.fromEntries(record.items.map(item => [item.id, { goodQuantity: 0, damagedQuantity: 0, goodSerials: '', damagedSerials: '' }])) })
   }
@@ -46,14 +60,14 @@ export default function TransferDetail() {
         unexpected: form.unexpected.map(row => ({ ...row, quantity: Number(row.quantity), serialNumber: row.serialNumber.trim() || undefined }))
       }) : await resolveTransferDiscrepancy(id, form.caseId, { expectedUpdatedAt: form.expectedUpdatedAt, expectedDiscrepancyUpdatedAt: form.expectedDiscrepancyUpdatedAt, action: form.action, quantity: Number(form.quantity), condition: form.condition, notes: form.notes })
       requests.current++; setRecord(response.data); setForm(null); notify('Transfer record saved.')
-      try { await refreshData() } catch { setError('Saved successfully. Reload the overview to refresh its balances.') }
+      try { await refreshData(['transfers', ...stockSections]) } catch { setError('Saved successfully. Reload the overview to refresh its balances.') }
     } catch (err) { setError(err.message) }
     finally { setPending(false) }
   }
   const caseRow = record?.discrepancies.find(row => row.id === form?.caseId)
   return <>
     <Link to="/inventory/transfers" className="mb-5 flex items-center gap-2 text-sm text-brand-600"><ArrowLeft size={15}/>Back to transfers</Link>
-    <PageHeader eyebrow="Warehouse transfer" title={record?.transferNumber || 'Transfer detail'} subtitle={record ? `${record.sourceWarehouse.name} → ${record.destinationWarehouse.name}` : 'Loading transfer…'} actions={<div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || pending} onClick={() => load()}>Reload transfer</Button>{receiving && <Button disabled={loading || pending} onClick={openArrival}>Record arrival</Button>}</div>}/>
+    <PageHeader eyebrow="Warehouse transfer" title={record?.transferNumber || 'Transfer detail'} subtitle={record ? `${record.sourceWarehouse.name} → ${record.destinationWarehouse.name}` : 'Loading transfer…'} actions={<div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || pending} onClick={() => load()}>Reload transfer</Button>{submittingDraft && <Button disabled={loading || pending} onClick={submitDraft}>Submit saved transfer</Button>}{receiving && <Button disabled={loading || pending} onClick={openArrival}>Record arrival</Button>}</div>}/>
     {!form && error && <p role="alert" className="mb-4 text-sm text-rose-600">{error}</p>}
     {!record ? loading ? <LoadingSkeleton/> : <Card className="p-5">Transfer could not be loaded.</Card> : <>
       <Card className="mb-5 space-y-2 p-5"><Badge>{label(record.status)}</Badge><p className="text-sm">{record.notes || 'No transfer notes.'}</p><p className="text-xs subtle">{record.arrivalClosedAt ? 'Arrival closed. Missing units require explicit resolution.' : 'Only physically received units enter destination stock.'} Damaged units enter quarantine; acknowledgement retains their hold.</p></Card>

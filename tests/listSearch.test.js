@@ -27,5 +27,5 @@ it('keeps the document library available without advertising unsupported pages',
   const paths = navigation.flatMap(group => group.items.map(item => item.path))
   expect(paths).toContain('/documents')
   expect(paths).not.toContain('/documents/archive')
-  expect(paths).not.toContain('/documents/receipts')
+  expect(paths).toContain('/documents/receipts')
 })

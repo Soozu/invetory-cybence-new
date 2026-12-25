@@ -42,6 +42,18 @@ describe('frontend API transport regressions', () => {
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'include', headers: { Authorization: 'Bearer memory-token' } })
     expect(fetchMock.mock.calls[0][1].headers['Content-Type']).toBeUndefined()
   })
+  it('cancels in-flight requests and does not start an already canceled operation', async () => {
+    const controller = new AbortController()
+    const request = () => api.apiRequest('/scan', { method: 'POST', signal: controller.signal })
+    fetchMock.mockImplementationOnce((url, { signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason))
+    }))
+    const pending = request()
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(request()).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
   it('serializes JSON writes and surfaces backend field validation', async () => {
     fetchMock.mockResolvedValue(json(400, { success: false, message: 'Validation failed.', errors: [{ field: 'quantity', message: 'Use a positive quantity.' }] }))
     await expect(api.apiRequest('/rows', { method: 'POST', body: { quantity: -1 } })).rejects.toMatchObject({ status: 400, errors: [{ field: 'quantity', message: 'Use a positive quantity.' }] })
@@ -164,5 +176,18 @@ describe('frontend API transport regressions', () => {
     fetchMock.mockImplementation((url, { signal }) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))))
     const assertion = expect(api.apiRequest('/rows')).rejects.toMatchObject({ status: 0, message: expect.stringContaining('too long') })
     await vi.advanceTimersByTimeAsync(15000); await assertion; expect(vi.getTimerCount()).toBe(0)
+  })
+  it.each(['json', 'blob', 'refresh'])('keeps the deadline during a stalled %s response body', async responseType => {
+    vi.useFakeTimers()
+    fetchMock.mockImplementation((url, { signal }) => Promise.resolve(new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')))
+      }
+    }), { status: 200 })))
+    const pending = responseType === 'refresh' ? api.refreshSession() : api.apiRequest('/stalled', { responseType, timeoutMs: 250 })
+    const assertion = expect(pending).rejects.toMatchObject({ status: 0, message: expect.stringContaining('too long') })
+    await vi.advanceTimersByTimeAsync(responseType === 'refresh' ? 15000 : 250)
+    await assertion
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

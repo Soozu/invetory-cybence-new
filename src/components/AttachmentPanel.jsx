@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useInventory } from '../context/InventoryContext.jsx'
 import { Button, Card, Modal } from './ui.jsx'
+import ScanDocumentButton from './DocumentScanner.jsx'
 import { can } from '../lib/permissions.js'
 import * as api from '../services/attachmentService.js'
 
@@ -89,11 +90,33 @@ export default function AttachmentPanel({ entityType, entityId, onSaved }) {
           {canConfidential && <label className="flex items-center gap-2 py-2 text-sm"><input type="checkbox" checked={confidential || restrictedCategories.includes(category)}
             disabled={Boolean(previous) || restrictedCategories.includes(category)} onChange={event => setConfidential(event.target.checked)}/>Confidential</label>}
         </div>}
-        <label className="block text-sm font-semibold" htmlFor={`attachment-file-${entityType}-${entityId}`}>Choose document</label>
-        <input ref={fileInput} id={`attachment-file-${entityType}-${entityId}`} type="file" className="block w-full min-w-0 text-sm" accept={result.policy.extensions.map(e => `.${e}`).join(',')} disabled={busy}
-          onChange={e => { const file=e.target.files?.[0]; setUpload(file ? { file, key: crypto.randomUUID() } : null); setError('') }}/>
+        <div hidden={upload?.scan} className="space-y-2">
+          <label className="block text-sm font-semibold" htmlFor={`attachment-file-${entityType}-${entityId}`}>Choose document</label>
+          <input ref={fileInput} id={`attachment-file-${entityType}-${entityId}`} type="file" className="block w-full min-w-0 text-sm" accept={result.policy.extensions.map(e => `.${e}`).join(',')} disabled={busy || upload?.scan}
+            onChange={e => { const file=e.target.files?.[0]; setUpload(file ? { file, key: crypto.randomUUID() } : null); setError('') }}/>
+        </div>
         <p className="text-xs subtle">{result.policy.extensions.map(e=>e.toUpperCase()).join(', ')} · Up to {(result.policy.maxBytes/1024/1024).toFixed(1)} MB.</p>
-        <Button type="button" size="sm" disabled={!upload || busy} onClick={send}>{busy ? 'Working…' : previous ? 'Upload version ' + (previous.version + 1) : 'Upload document'}</Button>
+        {upload && <div className="flex flex-wrap items-center gap-2 text-sm">
+          {upload.scan && <span className="break-all" role="status">{upload.file.name} · {(upload.file.size / 1024).toFixed(1)} KB · Ready to upload</span>}
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+            if (fileInput.current) fileInput.current.value = ''
+            setUpload(null)
+            setError('')
+          }}>{upload.scan ? 'Remove scan' : 'Clear file'}</Button>
+        </div>}
+        <div className="flex flex-wrap items-center gap-2">
+          {result.policy.extensions.includes('pdf') && <ScanDocumentButton allowPrinter={user.role === 'Administrator'} disabled={busy || !!upload} maxBytes={result.policy.maxBytes}
+            key={entityId} clientId={entityId} confidential={confidential}
+            onFiled={entityType === 'ProjectClient' && !previous && user.role === 'Administrator' ? () => {
+              setPage(1); setRevision(v => v + 1); notify('Scan filed under this client.'); onSaved?.()
+            } : undefined}
+            onUse={file => {
+              if (fileInput.current) fileInput.current.value = ''
+              setUpload({ file, key: crypto.randomUUID(), scan: true })
+              setError('')
+            }}/>}
+          <Button type="button" disabled={!upload || busy} onClick={send}>{busy ? 'Working…' : previous ? 'Upload version ' + (previous.version + 1) : 'Upload document'}</Button>
+        </div>
       </div>}
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={archived} disabled={busy} onChange={e=>{setArchived(e.target.checked);setPage(1)}}/>Include archived attachments</label>
       {!result.data.length && <p className="py-3 text-sm subtle">No attachments for this record.</p>}

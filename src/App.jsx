@@ -22,7 +22,7 @@ const ReservationDetail=lazy(()=>import('./pages/inventory/ReservationPages.jsx'
 const Scanner=lazy(()=>import('./pages/inventory/ScannerPages.jsx').then(m=>({default:m.Scanner})))
 const LabelPrinter=lazy(()=>import('./pages/inventory/ScannerPages.jsx').then(m=>({default:m.LabelPrinter})))
 const StockMovement=lazy(()=>import('./pages/inventory/InventoryPages.jsx').then(m=>({default:m.StockMovement})))
-const SerialNumbers=lazy(()=>import('./pages/inventory/InventoryPages.jsx').then(m=>({default:m.SerialNumbers})))
+const SerialNumbers=lazy(()=>import('./pages/inventory/SerialNumbers.jsx'))
 const SerialLifecycle=lazy(()=>import('./pages/inventory/SerialLifecycle.jsx'))
 const LowStock=lazy(()=>import('./pages/inventory/InventoryPages.jsx').then(m=>({default:m.LowStock})))
 const Warehouses=lazy(()=>import('./pages/warehouses/WarehousePages.jsx').then(m=>({default:m.Warehouses})))

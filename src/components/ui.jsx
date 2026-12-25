@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useMemo, useState } from 'react'
+import { cloneElement, forwardRef, isValidElement, useEffect, useId, useMemo, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUp, BatteryCharging, Box, Camera, Check, ChevronLeft, ChevronRight, Cpu, Ellipsis, HardDrive, Laptop, LoaderCircle, Monitor, Package, Plus, Printer, Search, Server, Shield, SlidersHorizontal, Wifi, X } from 'lucide-react'
@@ -38,7 +38,24 @@ export function ProductVisual({product,size='md'}) { const Icon=productIcons[pro
 export function ProductCell({product,secondary='model'}) { return <div className="flex w-[min(43vw,210px)] items-center gap-2 sm:gap-3"><ProductVisual product={product}/><div className="min-w-0"><div className="line-clamp-2 whitespace-normal font-semibold text-[var(--text)] [overflow-wrap:anywhere]" title={product?.name}>{product?.name||'—'}</div><div className="mt-0.5 truncate text-xs subtle">{product?.[secondary]||product?.sku||'—'}</div></div></div> }
 export function StatCard({label,value,change,icon:Icon,tone='blue',hint,valueClassName=''}) { const tones={blue:'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300',green:'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300',amber:'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300',rose:'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300',violet:'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300'}; return <Card className="group min-w-0 p-4 transition duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5"><div className="flex items-start justify-between"><span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}><Icon size={18} strokeWidth={1.9}/></span>{change&&<span className={`flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold ${change.startsWith('-')?'bg-rose-50 text-rose-600 dark:bg-rose-500/10':'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10'}`}>{change.startsWith('-')?<ArrowDown size={11}/>:<ArrowUp size={11}/ >}{change.replace(/^[-+]/,'')}</span>}</div><div className={`mt-4 font-display text-[25px] font-extrabold tracking-[-.05em] sm:text-[27px] ${valueClassName}`}>{value}</div><div className="mt-1 text-xs font-medium subtle">{label}</div>{hint&&<div className="mt-2 text-[11px] subtle">{hint}</div>}</Card> }
 export function SearchInput({value,onChange,placeholder='Search...',label=placeholder,className=''}) { return <div className={`relative ${className}`}><Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"/><input className="field pl-10" value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} aria-label={label} title={label}/></div> }
-export function Field({label,error,required,children,className=''}) { return <div className={className}><label className="label">{label}{required&&<span className="ml-1 text-rose-500">*</span>}</label>{children}{error&&<p className="mt-1.5 text-xs text-rose-600">{error}</p>}</div> }
+export function Field({ label, error, required, children, className = '' }) {
+  const fieldId = useId()
+  const labelable = isValidElement(children) && (children.type === Select || ['input', 'select', 'textarea'].includes(children.type))
+  const controlId = labelable ? children.props.id || fieldId : undefined
+  const errorId = fieldId + '-error'
+  const control = labelable ? cloneElement(children, {
+    id: controlId,
+    'aria-required': required || children.props['aria-required'],
+    'aria-invalid': error ? true : children.props['aria-invalid'],
+    'aria-describedby': [children.props['aria-describedby'], error && errorId].filter(Boolean).join(' ') || undefined
+  }) : children
+  const labelContent = <>{label}{required && <span aria-hidden="true" className="ml-1 text-rose-500">*</span>}</>
+  return <div className={className}>
+    {controlId ? <label className="label" htmlFor={controlId}>{labelContent}</label> : <span className="label">{labelContent}</span>}
+    {control}
+    {error && <p id={errorId} role="alert" className="mt-1.5 text-xs text-rose-600">{error}</p>}
+  </div>
+}
 export function Select({value,onChange,options,placeholder='All',className='',...props}) { return <select {...props} className={`field truncate ${className}`} value={value} onChange={e=>onChange(e.target.value)}><option value="">{placeholder}</option>{options.map(o=>typeof o==='string'?<option key={o} value={o}>{o}</option>:<option key={o.value} value={o.value}>{o.label}</option>)}</select> }
 export function EmptyState({icon:Icon=Package,title='Nothing here yet',description,action}) { return <div className="flex flex-col items-center justify-center px-5 py-10 text-center [overflow-wrap:anywhere] sm:py-14"><div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-[var(--accent)] dark:bg-brand-500/10"><Icon size={25}/></div><h3 className="font-display text-base font-bold">{title}</h3>{description&&<p className="mt-1.5 max-w-sm text-sm subtle">{description}</p>}{action&&<div className="mt-5">{action}</div>}</div> }
 export function LoadingSkeleton({rows=5}) { return <Card className="overflow-hidden p-5"><div className="skeleton mb-6 h-6 w-40 rounded-lg"/>{Array.from({length:rows},(_,i)=><div key={i} className="mb-4 flex gap-4"><div className="skeleton h-10 w-10 rounded-xl"/><div className="flex-1"><div className="skeleton mb-2 h-3.5 w-1/3 rounded"/><div className="skeleton h-3 w-2/3 rounded"/></div></div>)}</Card> }

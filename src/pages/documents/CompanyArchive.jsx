@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Camera, Download, Eye, Folder, Printer, Trash2, Upload } from 'lucide-react'
+import ScanCamera from '../../components/ScanCamera.jsx'
 import ServerTable from '../../components/ServerTable.jsx'
 import { Button, Card, LoadingSkeleton, Modal, PageHeader } from '../../components/ui.jsx'
 import { DocumentError } from './DocumentActions.jsx'
@@ -10,59 +11,6 @@ import { SearchField, SortField } from './TrackingFilters.jsx'
 const pageLimit = 12
 const pageBytes = 10 * 1024 * 1024
 const scanBytes = 40 * 1024 * 1024
-
-function ScanCamera({ captured, close, full }) {
-  const video = useRef(null)
-  const [ready, setReady] = useState(false)
-  const [error, setError] = useState('')
-  const [capturing, setCapturing] = useState(false)
-  useEffect(() => {
-    let stream
-    let active = true
-    async function start() {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-          audio: false,
-        })
-        if (active) video.current.srcObject = stream
-        else stream.getTracks().forEach(track => track.stop())
-      } catch {
-        if (active) setError('Camera unavailable. Check browser camera access or upload a scanned file.')
-      }
-    }
-    start()
-    return () => {
-      active = false
-      stream?.getTracks().forEach(track => track.stop())
-    }
-  }, [])
-
-  function capture() {
-    const frame = video.current
-    const canvas = document.createElement('canvas')
-    const scale = Math.min(1, 2000 / Math.max(frame.videoWidth, frame.videoHeight))
-    canvas.width = Math.round(frame.videoWidth * scale)
-    canvas.height = Math.round(frame.videoHeight * scale)
-    canvas.getContext('2d').drawImage(frame, 0, 0, canvas.width, canvas.height)
-    setCapturing(true)
-    canvas.toBlob(blob => {
-      setCapturing(false)
-      if (blob) captured(new File([blob], 'Camera scan.jpg', { type: 'image/jpeg' }))
-      else setError('The photo could not be captured. Try again.')
-    }, 'image/jpeg', 0.85)
-  }
-
-  return <div className="space-y-2">
-    {error && <DocumentError message={error} />}
-    <video ref={video} autoPlay muted playsInline onLoadedData={() => setReady(true)}
-      className={error ? 'hidden' : 'max-h-64 w-full rounded-lg bg-black'} aria-label="Camera preview" />
-    <div className="flex gap-2">
-      <Button type="button" disabled={!ready || full || capturing} onClick={capture}>Capture page</Button>
-      <Button type="button" variant="secondary" onClick={close}>Close camera</Button>
-    </div>
-  </div>
-}
 
 function useScanPreview(file) {
   const [url, setUrl] = useState('')
@@ -269,7 +217,7 @@ function UploadDocument({ close, saved, folder }) {
             }} />
           </label>}
         </div>}
-        {camera && <ScanCamera captured={page => addPages([page])} close={() => setCamera(false)} full={pages.length >= pageLimit} />}
+        {camera && <ScanCamera captured={page => addPages([page])} close={() => setCamera(false)} full={pages.length >= pageLimit} hasPages={pages.length > 0} />}
         {printer && <PrinterScanner captured={addPages} remaining={pageLimit - pages.length} onScanning={setScanning} hasPages={pages.length > 0} />}
         {file && <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="break-all">{file.name}</span>

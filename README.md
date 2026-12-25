@@ -22,7 +22,7 @@ See [repository separation](docs/repository-separation.md) for preserved local c
 
 ## Requirements
 
-- Node.js 22 or newer and npm
+- Node.js 24 LTS and its bundled npm
 - A running TechStock API; MySQL and JWT secrets are configured in the backend repository
 
 ## Start the backend
@@ -46,7 +46,9 @@ npm ci
 npm run dev
 ```
 
-The frontend uses `http://localhost:5000/api` by default. To forward API and upload requests through Vite’s local proxy, set `VITE_API_URL=/api` in `.env`. For another API URL, copy `.env.example` to `.env` and update `VITE_API_URL`. This is a public build setting. Keep database credentials and JWT secrets out of `VITE_` variables. Set the Vite origin in the backend's `FRONTEND_URL`, open the URL printed by Vite and sign in with your configured account.
+`npm run dev` listens on `localhost`. To check a production build on the same machine, run `npm run build` followed by `npm run preview`. Use `npm run dev:lan` or `npm run preview:lan` when testing from another device on a trusted local network.
+
+The frontend uses `http://localhost:5000/api` by default in development. To forward API and upload requests through Vite’s local proxy, set `VITE_API_URL=/api` in `.env`. Use the proxy for LAN development so the other device can reach the backend through Vite. For another API URL, copy `.env.example` to `.env` and update `VITE_API_URL`. This is a public build setting. Keep database credentials and JWT secrets out of `VITE_` variables. Set the Vite origin in the backend's `FRONTEND_URL`, open the URL printed by Vite and sign in with your configured account.
 
 ### Production domains
 
@@ -59,6 +61,8 @@ The backend production configuration allows `https://inventory.cybenceitsolution
 The root `vercel.json` rewrites frontend routes to `/index.html`, allowing React's `BrowserRouter` to render pages such as `/system/backups` or `/assets/warranty-claims` when opened directly or refreshed. This follows [Vercel's Vite SPA configuration](https://vercel.com/docs/frameworks/frontend/vite#using-vite-to-make-spas).
 
 Deploy a revision containing this file to the Vercel project serving `inventory.cybenceitsolutions.com`. Use the frontend repository as the project root, the Vite framework preset, build command `npm run build`, and output directory `dist`. Redeploy after adding the configuration; an older deployment keeps returning a hosting 404 on nested routes. Existing static files are served normally, and API requests continue using the separate Railway API origin.
+
+Vercel selects Node.js 24 from this repository's `engines.node` setting. Record the frontend SHA with the backend SHA and run the [paired verification and release acceptance](https://github.com/Soozu/inventory-cybence-backend/blob/main/docs/release-acceptance.md) against those two candidates. [Vercel Node.js version selection](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)
 
 ## Common workflows
 

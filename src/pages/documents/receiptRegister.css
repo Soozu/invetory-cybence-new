@@ -1,0 +1,61 @@
+.purchase-register { container: receipts / inline-size }
+.receipt-filters {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) 8rem 10.25rem 10.25rem auto;
+  align-items: end;
+  gap: 12px;
+}
+.receipt-filters > label { min-width: 0; font-size: 12px; font-weight: 600 }
+.receipt-filters .field { height: 42px; font-weight: 400 }
+.receipt-table { width: 100%; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums }
+.receipt-table th { padding: 12px; font-size: 12px; white-space: nowrap }
+.receipt-table td { padding: 12px; border-top: 1px solid var(--border) }
+.receipt-table :is(td, th):first-child { padding-left: 20px }
+.receipt-table :is(td, th):last-child { padding-right: 16px }
+.receipt-year, .receipt-reference { color: var(--muted) }
+.receipt-date { white-space: nowrap }
+.receipt-supplier, .receipt-reference { overflow-wrap: anywhere }
+.receipt-supplier { width: 35% }
+.receipt-reference { width: 16% }
+.receipt-amount { text-align: right; font-weight: 700; white-space: nowrap }
+.receipt-pdf { width: 7rem; text-align: center; white-space: nowrap }
+.receipt-edit { width: 3.5rem }
+@container receipts (width < 55rem) {
+  .receipt-filters { grid-template-columns: 1fr 1fr auto }
+  .receipt-filters > label:first-child { grid-column: span 2 }
+  .receipt-filters > label:nth-child(2) { min-width: 7.5rem }
+}
+@container receipts (width < 46rem) {
+  .receipt-table, .receipt-table tbody { display: block }
+  .receipt-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+  .receipt-table tbody tr {
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto auto minmax(0,1fr) auto;
+    grid-template-areas: "date year amount amount" "store store store store" "number number pdf edit";
+    gap: 10px 5px;
+    padding: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .receipt-table tbody tr td { width: auto; padding: 0; border: none }
+  .receipt-year { grid-area: year; color: inherit }
+  .receipt-date { grid-area: date }
+  .receipt-supplier { grid-area: store }
+  .receipt-amount { grid-area: amount; white-space: normal; overflow-wrap: anywhere }
+  .receipt-reference { grid-area: number; max-width: 8rem }
+  .receipt-reference::before { content: "No. " }
+  .receipt-pdf { grid-area: pdf; text-align: right }
+  .receipt-edit { grid-area: edit }
+}
+@container receipts (width < 33rem) {
+  .receipt-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .receipt-filters > label:nth-child(2) { min-width: 0 }
+  .receipt-filters > button { grid-row: 2; grid-column: 2; justify-self: end }
+  .receipt-filters input[type=date] { padding-inline: 6px; font-size: 12px }
+}
+@container receipts (width < 21rem) {
+  .receipt-filters > label:has(input[type=date]) { grid-column: span 2 }
+  .receipt-table tbody tr { grid-template-areas: "date year amount amount" "store store store store" "number number number number" "pdf pdf pdf edit" }
+  .receipt-reference { max-width: none }
+  .receipt-pdf { text-align: left }
+}
