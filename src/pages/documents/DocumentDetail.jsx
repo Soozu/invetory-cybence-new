@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { supportsCompanyArchive } from '../../lib/apiFeatures.js'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Building2, FileSpreadsheet, FileText, ListOrdered } from 'lucide-react'
 import { Badge, Button, Card, LoadingSkeleton, PageHeader } from '../../components/ui.jsx'
@@ -136,6 +137,12 @@ export default function DocumentDetail() {
         </>}
         <DocumentActions detail record={record} onChanged={resource.reload} onDeleted={() => navigate(list, { state: listState })} navigationState={state} />
       </>} />
+    {supportsCompanyArchive && record.archivePdfPending && <div className="mb-4 flex flex-wrap items-center gap-3 text-sm subtle" role="status">
+      <span>{record.archivePdfError
+        ? `Company Archive PDF will retry automatically. ${record.archivePdfError}`
+        : 'Preparing the PDF for Company Archive.'}</span>
+      <Button size="sm" variant="secondary" onClick={resource.reload}>Check status</Button>
+    </div>}
     {record.draft && <p className="mb-4 text-sm subtle">Enter a unit price for every item to export this statement.</p>}
     <div className="mb-5 grid gap-4 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
       <Card className="px-5 py-4">

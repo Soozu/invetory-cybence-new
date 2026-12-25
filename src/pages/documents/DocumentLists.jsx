@@ -1,3 +1,5 @@
+import { DateFilters, SortField } from './TrackingFilters.jsx'
+import { supportsDocumentSortingAndDates } from '../../lib/apiFeatures.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, FileCheck2, FilePlus2, FileSignature, FileText, Files, Folder, LayoutGrid, List, MapPin, Plus, ReceiptText, Search, SlidersHorizontal, Truck } from 'lucide-react'
@@ -29,7 +31,10 @@ const folderTypes = [
 const typeIcons = Object.fromEntries(folderTypes.map(({ type, Icon }) => [type, Icon]))
 
 function directoryFilters(query) {
-  return { clientQ: query.get('clientQ'), clientPage: query.get('clientPage') }
+  return {
+    clientSort: supportsDocumentSortingAndDates ? query.get('clientSort') : null,
+    clientQ: query.get('clientQ'), clientPage: query.get('clientPage'),
+  }
 }
 
 function updateWorkspaceQuery(setQuery, update, state) {
@@ -125,7 +130,7 @@ function ClientWorkspace() {
   const filters = directoryFilters(query)
   const q = filters.clientQ || ''
   const page = filters.clientPage || '1'
-  const resource = useTrackingResource(trackingPath('/clients', { q, page }))
+  const resource = useTrackingResource(trackingPath('/clients', { q, page, sort: filters.clientSort }))
   const clients = resource.data?.data || []
   const client = folderId
     ? folder.data?.data || clients.find(row => row.id === folderId)
@@ -172,6 +177,10 @@ function ClientWorkspace() {
             {pagination && <span className={countBadge}>{pagination.total}</span>}
           </h2>
           <SearchField label="Search client folders" value={q} placeholder="Search name, ID or address" onChange={changeDirectory} />
+          {supportsDocumentSortingAndDates && <SortField name="Client" value={filters.clientSort || 'az'} onChange={value => updateWorkspaceQuery(setQuery, next => {
+            next.set('clientSort', value)
+            next.delete('clientPage')
+          })} />}
         </div>
         <div aria-busy={resource.loading}>
           {resource.loading ? <LoadingSkeleton rows={4} />
@@ -310,7 +319,7 @@ function DocumentSelect({ label, icon: Icon, className, value, onChange, childre
   </label>
 }
 
-function DocumentFilters({ inFolder, q, type, view, onChange, display, onDisplay }) {
+function DocumentFilters({ dates, sort, inFolder, q, type, view, onChange, display, onDisplay }) {
   return <>
     <div className="document-type-filters flex gap-[clamp(1.1rem,3.2cqi,2.2rem)] border-b divider px-[var(--gutter)] [@container_files_(width<37rem)]:hidden" role="group" aria-label="Document type">
       {folderTypes.map(({ type: value, label, Icon }) => <button key={value} type="button" aria-pressed={type === value}
@@ -318,6 +327,11 @@ function DocumentFilters({ inFolder, q, type, view, onChange, display, onDisplay
         <Icon size={16} aria-hidden="true" />{label}
       </button>)}
     </div>
+    {supportsDocumentSortingAndDates && <div className="flex flex-wrap items-end gap-3 px-[var(--gutter)] pt-3">
+      <DateFilters {...dates} onChange={(field, value) => onChange({ [field]: value })} />
+      <SortField name={inFolder ? 'Document ID' : 'Client'} date="Document date" value={sort} onChange={sort => onChange({ sort })} />
+      {(dates.from || dates.to) && <Button variant="ghost" onClick={() => onChange({ from: '', to: '' })}>Clear dates</Button>}
+    </div>}
     <div className="document-toolbar flex items-center gap-2.5 px-[var(--gutter)] py-4 [@container_files_(width<37rem)]:grid [@container_files_(width<37rem)]:grid-cols-[minmax(0,1fr)_2.25rem_auto] [@container_files_(width<37rem)]:[&_.field]:h-11 [@container_files_(width<37rem)]:[&>label:first-child]:col-span-2 [@container_files_(width<24rem)]:!grid-cols-[minmax(0,1fr)_.6rem_auto] [@container_files_(width<21rem)]:!grid-cols-[minmax(0,1fr)_0_5.65rem] [@container_files_(width<21rem)]:gap-1.5">
       <SearchField label={inFolder ? 'Search this folder' : 'Search documents'} value={q} onChange={q => onChange({ q })}
         placeholder={inFolder ? 'Search this folder' : 'Name, ID or client'} />
@@ -348,13 +362,15 @@ function DocumentBrowser({ client, titleRef, folderList, onDocumentsChanged }) {
   const defaultView = client ? 'all' : 'active'
   const view = query.get('view') || defaultView
   const page = query.get('page') || '1'
-  const resource = useTrackingResource(trackingPath('/documents', { clientId: client?.id, type, q, view, page }))
+  const dates = supportsDocumentSortingAndDates ? { from: query.get('from') || '', to: query.get('to') || '' } : {}
+  const sort = supportsDocumentSortingAndDates ? query.get('sort') || 'newest' : null
+  const resource = useTrackingResource(trackingPath('/documents', { clientId: client?.id, type, q, view, page, sort, ...dates }))
   const pagination = resource.data?.pagination
-  const filtered = Boolean(q || type || view !== defaultView)
+  const filtered = Boolean(q || dates.from || dates.to || type || view !== defaultView)
   const navigationState = client ? {
     folderList,
     documentList: trackingPath('/documents', {
-      ...directoryFilters(query), folder: client.id, type, q, view: view === 'all' ? '' : view, page: page === '1' ? '' : page,
+      ...directoryFilters(query), folder: client.id, type, q, sort, ...dates, view: view === 'all' ? '' : view, page: page === '1' ? '' : page,
     }),
   } : { documentList: pathname + search, folderList: state?.folderList }
 
@@ -385,7 +401,7 @@ function DocumentBrowser({ client, titleRef, folderList, onDocumentsChanged }) {
 
   return <section aria-labelledby={client ? 'document-folder-title' : undefined} aria-label={client ? undefined : 'All documents'}>
     {client && <FolderHeading client={client} titleRef={titleRef} onAdd={createDocument} />}
-    <DocumentFilters inFolder={Boolean(client)} q={q} type={type} view={view} onChange={changeFilters} display={display}
+    <DocumentFilters dates={dates} sort={sort} inFolder={Boolean(client)} q={q} type={type} view={view} onChange={changeFilters} display={display}
       onDisplay={mode => {
         setDisplay(mode)
         localStorage.setItem(layoutKey, mode)
@@ -400,7 +416,7 @@ function DocumentBrowser({ client, titleRef, folderList, onDocumentsChanged }) {
             showClient={!client} display={display} navigationState={navigationState} onChanged={documentsChanged} />
             : <EmptyState icon={Files} title={filtered ? `No ${pluralLabels[type]?.toLowerCase() || 'documents'} found`
               : client ? 'This folder is empty' : 'No active documents'}
-              action={filtered ? <Button variant="secondary" onClick={() => changeFilters({ q: '', type: '', view: '' })}>Clear filters</Button>
+              action={filtered ? <Button variant="secondary" onClick={() => changeFilters({ q: '', type: '', view: '', from: '', to: '' })}>Clear filters</Button>
                 : <Button icon={Plus} onClick={createDocument}>New document</Button>} />}
       {pagination && (pagination.totalPages > 1 || pagination.page > 1) && <ServerPagination pagination={pagination} page={pagination.page}
         onChange={value => changeFilters({ page: value === 1 ? '' : value })} />}

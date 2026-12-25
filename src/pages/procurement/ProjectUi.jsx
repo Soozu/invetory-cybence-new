@@ -169,7 +169,7 @@ export function Section({ title, action, children, className = '' }) {
 }
 
 export function Rows({ rows, columns, emptyTitle = 'No records yet', emptyDescription, ...props }) {
-  return <DataTable rows={rows} columns={columns} emptyTitle={emptyTitle} emptyDescription={emptyDescription || 'Records appear here as the project progresses.'} {...props}/>
+  return <DataTable searchLabel="Search records" rows={rows} columns={columns} emptyTitle={emptyTitle} emptyDescription={emptyDescription || 'Records appear here as the project progresses.'} {...props}/>
 }
 
 export function downloadBlob(blob, filename) {
