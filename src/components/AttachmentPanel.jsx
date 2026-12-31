@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useInventory } from '../context/InventoryContext.jsx'
+import { useUnsavedChanges } from '../hooks/useUnsavedScan.js'
 import { Button, Card, Modal } from './ui.jsx'
-import ScanDocumentButton from './DocumentScanner.jsx'
 import { can } from '../lib/permissions.js'
 import * as api from '../services/attachmentService.js'
+
+const ScanDocumentButton = lazy(() => import('./DocumentScanner.jsx'))
 
 const projectCategories = [
   'RFQ','TECHNICAL_SPECIFICATIONS','SUPPLIER_QUOTATION','COSTING_SHEET','CUSTOMER_QUOTATION','NOTICE_OF_AWARD',
@@ -28,6 +29,7 @@ export default function AttachmentPanel({ entityType, entityId, onSaved }) {
   const [category, setCategory] = useState(supplierDoc ? 'SUPPLIER_QUOTATION' : 'OTHER')
   const [confidential, setConfidential] = useState(supplierDoc)
   const [previous, setPrevious] = useState(null)
+  useUnsavedChanges(Boolean(upload?.scan))
   useEffect(() => {
     if (!view) return
     let active = true; setResult(null); setError('')
@@ -105,16 +107,18 @@ export default function AttachmentPanel({ entityType, entityId, onSaved }) {
           }}>{upload.scan ? 'Remove scan' : 'Clear file'}</Button>
         </div>}
         <div className="flex flex-wrap items-center gap-2">
-          {result.policy.extensions.includes('pdf') && <ScanDocumentButton allowPrinter={user.role === 'Administrator'} disabled={busy || !!upload} maxBytes={result.policy.maxBytes}
-            key={entityId} clientId={entityId} confidential={confidential}
-            onFiled={entityType === 'ProjectClient' && !previous && user.role === 'Administrator' ? () => {
-              setPage(1); setRevision(v => v + 1); notify('Scan filed under this client.'); onSaved?.()
-            } : undefined}
-            onUse={file => {
-              if (fileInput.current) fileInput.current.value = ''
-              setUpload({ file, key: crypto.randomUUID(), scan: true })
-              setError('')
-            }}/>}
+          {result.policy.extensions.includes('pdf') && <Suspense fallback={<Button type="button" variant="secondary" loading aria-busy="true">Scan document</Button>}>
+            <ScanDocumentButton allowPrinter={user.role === 'Administrator'} disabled={busy || !!upload} maxBytes={result.policy.maxBytes}
+              key={entityId} clientId={entityId} confidential={confidential}
+              onFiled={entityType === 'ProjectClient' && !previous && user.role === 'Administrator' ? () => {
+                setPage(1); setRevision(v => v + 1); notify('Scan filed under this client.'); onSaved?.()
+              } : undefined}
+              onUse={file => {
+                if (fileInput.current) fileInput.current.value = ''
+                setUpload({ file, key: crypto.randomUUID(), scan: true })
+                setError('')
+              }}/>
+          </Suspense>}
           <Button type="button" disabled={!upload || busy} onClick={send}>{busy ? 'Working…' : previous ? 'Upload version ' + (previous.version + 1) : 'Upload document'}</Button>
         </div>
       </div>}
@@ -139,17 +143,4 @@ export default function AttachmentPanel({ entityType, entityId, onSaved }) {
     </>}
     {action && <Modal open onOpenChange={v=>{if(!v&&!busy)setAction(null)}} title={`${action.kind === 'archive' ? 'Archive' : 'Restore'} attachment`} description={`${action.row.fileName}. Archiving retains the file and upload history; it can be restored.`}><label htmlFor="attachment-action-notes" className="mb-2 block text-sm font-semibold">Action reason</label><textarea id="attachment-action-notes" className="field" rows={3} value={notes} onChange={e=>setNotes(e.target.value)} disabled={busy}/>{error && <p role="alert" className="mt-3 text-sm text-rose-600">{error}</p>}<div className="mt-4 flex flex-wrap gap-2"><Button disabled={busy || notes.trim().length<5} onClick={change}>Confirm {action.kind}</Button><Button variant="secondary" disabled={busy} onClick={reloadAction}>Reload attachment</Button><Button variant="secondary" disabled={busy} onClick={()=>setAction(null)}>Cancel</Button></div></Modal>}
   </Card>
-}
-
-const detailTargets = [
-
-  [/^\/procurement\/purchase-requests\/([^/]+)$/, 'PurchaseRequest'], [/^\/procurement\/rfqs\/([^/]+)\/quotations\/([^/]+)$/, 'SupplierQuotation', 2],
-  [/^\/procurement\/rfqs\/([^/]+)$/, 'RFQ'], [/^\/procurement\/purchase-orders\/([^/]+)$/, 'PurchaseOrder'],
-  [/^\/procurement\/supplier-returns\/([^/]+)$/, 'SupplierReturn'], [/^\/inventory\/transfers\/([^/]+)$/, 'StockTransfer'],
-  [/^\/assets\/warranty-claims\/([^/]+)$/, 'WarrantyClaim'], [/^\/assets\/([^/]+)$/, 'Asset']
-]
-export function RecordAttachments() {
-  const { pathname } = useLocation()
-  for (const [pattern, type, group=1] of detailTargets) { const match=pattern.exec(pathname); if (match && !['new','assigned','maintenance','preventive-maintenance','warranties','warranty-claims'].includes(match[group])) return <AttachmentPanel key={`${type}-${match[group]}`} entityType={type} entityId={match[group]}/> }
-  return null
 }

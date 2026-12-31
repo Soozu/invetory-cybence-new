@@ -96,7 +96,6 @@ export async function getExport(record, format) {
   const workbook = Uint8Array.from(atob(data.workbook), character => character.charCodeAt(0))
   return {
     filename: data.filename,
-    html: data.html,
     blob: new Blob([workbook], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
   }
 }

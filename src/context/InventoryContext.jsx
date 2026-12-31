@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ApiError, apiRequest, assetUrl } from '../lib/api.js'
+import { errorText } from '../lib/errors.js'
 import { can } from '../lib/permissions.js'
 import { purchaseOrderStatus, purchaseOrderSummary } from '../lib/purchaseOrders.js'
 import { createDraftAndSubmit } from '../lib/workflowWrites.js'
@@ -24,7 +25,6 @@ const requiredId = (rows, name, label) => {
   if (!id) throw new Error(`Choose a valid ${label}.`)
   return id
 }
-const messageOf = error => error?.errors?.[0]?.message || error?.message || 'The request could not be completed.'
 const orderSections = ['orders', 'notifications']
 const transferSections = ['transfers', 'notifications']
 
@@ -74,7 +74,7 @@ export function InventoryProvider({ children }) {
         applySession(null)
         setAuthState('unauthenticated')
       } else {
-        setAuthError(messageOf(error))
+        setAuthError(errorText(error))
         setAuthState('error')
       }
     }
@@ -84,6 +84,7 @@ export function InventoryProvider({ children }) {
     const expired = () => {
       authAttempt.current++
       applySession(null)
+      setAuthError('Your session ended. Sign in again to continue.')
       setAuthState('unauthenticated')
     }
     window.addEventListener('techstock:session-expired', expired)
@@ -104,16 +105,22 @@ export function InventoryProvider({ children }) {
       throw error
     }
   }
-  const logout = async () => {
+  const logout = async ({ passwordChanged = false } = {}) => {
     const attempt = ++authAttempt.current
+    let warning = ''
     workspace.reset()
     try { await auth.logout() }
-    catch { /* Clear the client session even if the API is temporarily unavailable. */ }
+    catch (error) {
+      if (!passwordChanged && error.status !== 401) warning = errorText({
+        message: 'We could not confirm sign-out with the server. Close the browser if this is a shared device.',
+        requestId: error.requestId
+      })
+    }
     finally {
       if (attempt === authAttempt.current) {
         applySession(null)
-        setAuthError('')
-        setAuthState('unauthenticated')
+        setAuthError(warning)
+        setAuthState(passwordChanged ? 'password-changed' : 'unauthenticated')
       }
     }
   }
@@ -127,14 +134,17 @@ export function InventoryProvider({ children }) {
       try {
         await refreshData(sections)
         if (message && attempt === authAttempt.current) notify(message)
-      } catch {
-        if (attempt === authAttempt.current) notify(`${message || 'Changes saved.'} Reload the page to see the latest data.`, 'warning')
+      } catch (failure) {
+        if (attempt === authAttempt.current) notify(errorText({
+          message: `${message || 'Changes saved.'} Reload the page to see the latest data.`,
+          requestId: failure?.requestId
+        }), 'warning')
       }
       if (attempt !== authAttempt.current) throw new ApiError(401, 'The signed-in account changed.')
       return result
     } catch (error) {
       if (propagateError) throw error
-      if (attempt === authAttempt.current) notify(messageOf(error), 'error')
+      if (attempt === authAttempt.current) notify(errorText(error), 'error')
       return null
     } finally {
       setPendingOperations(count => Math.max(0, count - 1))
@@ -144,7 +154,7 @@ export function InventoryProvider({ children }) {
     name: product.name.trim(), sku: product.sku.trim(), barcode: product.barcode || null,
     categoryId: requiredId(data.categories, product.category, 'category'),
     brandId: requiredId(data.brands, product.brand, 'brand'),
-    defaultSupplierId: product.supplier ? requiredId(data.suppliers, product.supplier, 'supplier') : null,
+    defaultSupplierId: productsApi.productSupplierId(product, data),
     model: product.model || null, description: product.description || null, unit: product.unit || 'pcs',
     minimumStock: product.min === '' ? undefined : Number(product.min), maximumStock: Number(product.max) || 0,
     reorderPoint: Number(product.reorder) || 0, purchaseCost: Number(product.cost) || 0,
@@ -168,7 +178,7 @@ export function InventoryProvider({ children }) {
     ...(form.type === 'Correction' ? { expectedQuantity: form.expectedQuantity, expectedStockUpdatedAt: form.expectedStockUpdatedAt } : {}),
     productId: form.productId,
     warehouseId: form.warehouseId,
-    type: enumValue(form.type), quantity: Number(form.quantity), reason: form.reason,
+    type: enumValue(form.type), quantity: form.quantity, reason: form.reason,
     referenceNumber: form.reference || undefined, notes: form.notes || undefined,
     returnCondition: form.type === 'Return' ? form.returnCondition || 'AVAILABLE' : undefined,
     serialNumbers: form.serialNumbers?.split(/[\n,]+/).map(value => value.trim()).filter(Boolean)

@@ -42,10 +42,18 @@ export default function PrinterScanner({ drivers, previous, remaining, onScanned
   const dpi = selected?.dpi.includes(choice.dpi) ? choice.dpi : selected?.dpi.at(-1)
   const limit = scanLimit(source, remaining)
   const failure = error || devices.error || options.error
+  const offerWindowsDriver = drivers.includes('wia') && driver !== 'wia' && !busy &&
+    (failure || (!devices.loading && !devices.data.length) || (id && !options.loading && !selected))
 
   function choose(next) {
     setError('')
     setChoice(next)
+  }
+
+  function changeDriver(next) {
+    setDriver(next)
+    // Device identifiers belong to the old driver. Never retry a capture automatically.
+    choose({})
   }
 
   async function start() {
@@ -84,7 +92,7 @@ export default function PrinterScanner({ drivers, previous, remaining, onScanned
       </div>
       <label className="block text-xs font-semibold">Connection
         <select className="field mt-1 truncate" value={driver}
-          onChange={event => { setDriver(event.target.value); choose({}) }}>
+          onChange={event => changeDriver(event.target.value)}>
           {drivers.map(value => <option key={value} value={value}>{connections[value]}</option>)}
         </select>
       </label>
@@ -119,6 +127,9 @@ export default function PrinterScanner({ drivers, previous, remaining, onScanned
           : source === 'duplex' ? 'Load up to ' + limit / 2 + (limit === 2 ? ' sheet.' : ' sheets.') + ' Both sides will be scanned.'
           : 'Load up to ' + limit + (limit === 1 ? ' sheet' : ' sheets') + ' in the feeder.')}
       </p>}
+    {offerWindowsDriver && <Button type="button" variant="secondary" onClick={() => changeDriver('wia')}>
+      Try Windows scanners (WIA)
+    </Button>}
     <div className="flex flex-wrap items-center justify-between gap-2 border-t divider pt-4">
       <Button type="button" variant="secondary" icon={busy ? undefined : ArrowLeft} onClick={back}>{busy ? 'Cancel' : 'Back'}</Button>
       <Button type="button" icon={ScanLine} loading={Boolean(busy)} disabled={!selected} onClick={start}>

@@ -1,7 +1,8 @@
 import { cloneElement, forwardRef, isValidElement, useEffect, useId, useMemo, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
-import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUp, BatteryCharging, Box, Camera, Check, ChevronLeft, ChevronRight, Cpu, Ellipsis, HardDrive, Laptop, LoaderCircle, Monitor, Package, Plus, Printer, Search, Server, Shield, SlidersHorizontal, Wifi, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUp, BatteryCharging, Box, Camera, Check, ChevronLeft, ChevronRight, CircleAlert, Cpu, Ellipsis, HardDrive, Laptop, LoaderCircle, Monitor, Package, Plus, Printer, Search, Server, Shield, SlidersHorizontal, Wifi, X } from 'lucide-react'
+import { errorText } from '../lib/errors.js'
 import { number } from '../lib/format.js'
 import { filterTableRows } from '../lib/tableSearch.js'
 
@@ -151,5 +152,17 @@ export function FilterBar({ children, onReset }) {
 }
 export function InfoGrid({items,columns='md:grid-cols-3'}) { return <div className={`grid min-w-0 gap-x-8 gap-y-5 [overflow-wrap:anywhere] sm:grid-cols-2 ${columns}`}>{items.map(([label,value])=><div key={label}><div className="text-xs subtle">{label}</div><div className="mt-1.5 text-[13px] font-semibold">{value||'—'}</div></div>)}</div> }
 export function InlineLink({children,onClick}) { return <button onClick={onClick} className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 hover:text-brand-700 dark:text-brand-500">{children}<ArrowRight size={13}/></button> }
-export function Toast({toast}) { if(!toast)return null; return <div role="status" aria-live="polite" className="fixed bottom-5 right-5 z-[110] flex max-w-[min(90vw,380px)] items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm font-medium shadow-xl page-enter"><div className={`flex h-7 w-7 items-center justify-center rounded-full ${toast.kind==='error'?'bg-rose-50 text-rose-600':'bg-emerald-50 text-emerald-600'}`}>{toast.kind==='error'?<X size={15}/>:<Check size={15}/>}</div>{toast.message}</div> }
+export function Toast({ toast }) {
+  const [dismissed, setDismissed] = useState(null)
+  if (!toast || dismissed === toast) return null
+  const failed = toast.kind === 'error'
+  const warning = toast.kind === 'warning'
+  const Icon = failed || warning ? CircleAlert : Check
+  const tone = failed ? 'bg-rose-50 text-rose-600' : warning ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-600'
+  return <div className="fixed bottom-5 right-5 z-[110] flex max-w-[min(90vw,380px)] items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm font-medium shadow-xl page-enter">
+    <div className={'flex h-7 w-7 shrink-0 items-center justify-center rounded-full ' + tone}><Icon size={15} aria-hidden="true"/></div>
+    <span role={failed ? 'alert' : 'status'} className="min-w-0 [overflow-wrap:anywhere]">{errorText(toast)}</span>
+    <IconButton icon={X} label="Dismiss notification" onClick={() => setDismissed(toast)}/>
+  </div>
+}
 export function MetricStrip({items}) { return <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">{items.map(item=><StatCard key={item.label} {...item}/>)}</div> }

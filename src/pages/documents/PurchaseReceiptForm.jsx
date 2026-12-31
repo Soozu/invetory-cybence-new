@@ -3,7 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Trash2, ZoomIn, ZoomOut } from 'lucid
 import { Button, IconButton, Modal } from '../../components/ui.jsx'
 import ScanDocumentButton from '../../components/DocumentScanner.jsx'
 import ScanPagePreview from '../../components/ScanPagePreview.jsx'
-import { useUnsavedScan } from '../../hooks/useUnsavedScan.js'
+import { useUnsavedChanges } from '../../hooks/useUnsavedScan.js'
 import { originalPdf } from '../../lib/documentScan.js'
 import { recognizePages } from '../../lib/scanRecognition.js'
 import { receiptFields, receiptFile } from '../../lib/purchaseReceipt.js'
@@ -38,7 +38,7 @@ export default function PurchaseReceiptForm({ item, saved, skip, close }) {
   const [pages, setPages] = useState(batches[index])
   const [edits, setEdits] = useState(row || {})
   const [suggestions, setSuggestions] = useState({})
-  const [reading, setReading] = useState(false)
+  const [readState, setReadState] = useState('idle')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [discard, setDiscard] = useState('')
@@ -54,14 +54,18 @@ export default function PurchaseReceiptForm({ item, saved, skip, close }) {
   const oversized = original?.size > policy.maxBytes
   const flatten = imagesOnly || oversized
   const dirty = Boolean(pages || (edits !== row && Object.keys(edits).length))
-  useUnsavedScan(dirty || busy)
+  useUnsavedChanges(dirty || busy)
   useEffect(() => {
     if (!pages || row) return
     const controller = new AbortController()
-    setReading(true)
+    setReadState('reading')
     recognizePages([pages[0]],controller.signal,() => {},receiptFields).then(([result]) => {
-      if (!controller.signal.aborted) setSuggestions(result.fields)
-    }).catch(() => {}).finally(() => { if (!controller.signal.aborted) setReading(false) })
+      if (controller.signal.aborted) return
+      setSuggestions(result.fields)
+      setReadState(result.failed ? 'failed' : 'ready')
+    }).catch(() => {
+      if (!controller.signal.aborted) setReadState('failed')
+    })
     return () => controller.abort()
   }, [pages,row])
 
@@ -70,7 +74,7 @@ export default function PurchaseReceiptForm({ item, saved, skip, close }) {
     setImagesOnly(false)
     setError('')
     setSuggestions({})
-    setReading(false)
+    setReadState('idle')
     setPages(next)
   }
 
@@ -146,7 +150,9 @@ export default function PurchaseReceiptForm({ item, saved, skip, close }) {
           </div>}
           <div className="grid min-w-0 grid-cols-2 content-start gap-3 text-xs font-semibold">
             {pages && !row && <p role="status" className="col-span-2 text-[13px] font-normal subtle">
-              {reading ? 'Reading the receipt on this device…' : Object.values(suggestions).some(Boolean)
+              {readState === 'reading' ? 'Reading the receipt on this device…'
+                : readState === 'failed' ? 'We could not read the receipt automatically. Enter the details manually. The scan will stay attached.'
+                : Object.values(suggestions).some(Boolean)
                 ? 'Suggested details from the first page. Correct any misread numbers.'
                 : 'Enter the printed details. The scan will be saved with this purchase.'}
             </p>}

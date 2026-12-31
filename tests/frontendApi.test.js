@@ -128,13 +128,92 @@ describe('frontend API transport regressions', () => {
     finish(success(session('new'))); await Promise.all([first, second])
     expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1)
   })
-  it.each([403, 409, 429, 500])('does not refresh a %i response', async status => {
+  it.each([403, 409, 429])('does not refresh a %i response', async status => {
     fetchMock.mockResolvedValue(failure(status, 'Original error'))
     await expect(api.apiRequest('/rows')).rejects.toMatchObject({ status, message: 'Original error' }); expect(fetchMock).toHaveBeenCalledOnce()
   })
-  it('does not refresh failed login credentials', async () => {
-    fetchMock.mockResolvedValue(failure(401)); await expect(api.apiRequest('/auth/login', { method: 'POST', body: {} })).rejects.toMatchObject({ status: 401 })
+  it('does not retry a 500 or expose its exception details, even when they look like ordinary text', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({
+      message: 'Private failure from the warehouse server', errors: [{ field: 'name', message: 'Internal metadata' }],
+      requestId: 'body-id'
+    }), { status: 500, headers: { 'X-Request-ID': 'request-123' } }))
+    await expect(api.apiRequest('/rows')).rejects.toMatchObject({
+      status: 500, requestId: 'request-123', errors: [],
+      message: 'We could not load the requested information. Try again in a moment. Request ID request-123.'
+    })
     expect(fetchMock).toHaveBeenCalledOnce()
+  })
+  it.each([
+    ['/auth/login', 'POST', 'We could not sign you in. Try again in a moment.'],
+    ['/rows', 'POST', 'We could not confirm whether the change was saved. Check the record before trying again.'],
+    ['/rows', 'DELETE', 'We could not confirm whether the change was saved. Check the record before trying again.']
+  ])('tailors internal failures to %s %s', async (path, method, message) => {
+    fetchMock.mockResolvedValue(failure(500, 'Internal server error.'))
+    await expect(api.apiRequest(path, { method })).rejects.toMatchObject({ status: 500, message })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+  it('does not tell users a write succeeded or failed when the session check was unavailable', async () => {
+    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(failure(500))
+    await expect(api.apiRequest('/rows', { method: 'POST' })).rejects.toMatchObject({
+      status: 500, message: 'We could not check your session. Try again in a moment.'
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+  it.each([500, 502, 503, 504])('handles non-JSON %i failures for downloads', async status => {
+    fetchMock.mockResolvedValue(new Response('<html>SQL error</html>', { status, headers: { 'X-Request-ID': 'req-42' } }))
+    const error = await api.apiRequest('/download', { responseType: 'blob' }).catch(failure => failure)
+    expect(error).toMatchObject({ status, errors: [], requestId: 'req-42' })
+    expect(error.message).toContain('Request ID req-42.')
+    expect(error.message).toContain('download the file')
+    expect(error.message).not.toMatch(/html|SQL|5\d\d/i)
+  })
+  it('keeps actionable field validation and removes unsafe detail from an older API', async () => {
+    fetchMock.mockResolvedValue(json(409, {
+      message: 'PrismaClientKnownRequestError', requestId: 'req-99',
+      errors: [null, { message: 'SQLSTATE[23000]: duplicate entry' }, { field: 'expectedStockUpdatedAt', message: 'Reload the balance.' }]
+    }))
+    await expect(api.apiRequest('/rows')).rejects.toMatchObject({
+      status: 409, message: 'Reload the balance. Request ID req-99.',
+      errors: [{ field: 'expectedStockUpdatedAt', message: 'Reload the balance.' }]
+    })
+  })
+  it('rejects a failed response envelope and ignores malformed diagnostics and request IDs', async () => {
+    fetchMock.mockResolvedValue(json(200, { success: false, message: { sql: 'SELECT *' }, errors: 'secret', requestId: 'unsafe /details' }))
+    await expect(api.apiRequest('/rows')).rejects.toMatchObject({ status: 502, errors: [], requestId: undefined, message: expect.stringContaining('Try again') })
+  })
+  it('gives a connection hint when offline', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(api.apiRequest('/rows')).rejects.toMatchObject({ status: 0, message: 'Cannot reach TechStock. Check your connection and try again.' })
+    await expect(api.apiRequest('/rows', { method: 'PATCH' })).rejects.toMatchObject({ status: 0, message: expect.stringContaining('Check the record') })
+  })
+  it.each(['/auth/login', '/auth/logout', '/auth/refresh'])('does not refresh a rejected %s request', async path => {
+    fetchMock.mockResolvedValue(failure(401))
+    await expect(api.apiRequest(path, { method: 'POST' })).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+  it('refreshes an expired token when loading the current account', async () => {
+    const { getMe } = await import('../src/services/authService.js')
+    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success(session('rotated'))).mockResolvedValueOnce(success({ id: 'user-a' }))
+    expect((await getMe()).data.id).toBe('user-a')
+    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer rotated')
+  })
+  it('retries a password change with the same body after refreshing the same account', async () => {
+    const { changePassword } = await import('../src/services/authService.js')
+    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success(session('rotated'))).mockResolvedValueOnce(success(null))
+    await changePassword('current-password', 'new-password')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://api.test/api/auth/change-password', 'https://api.test/api/auth/refresh', 'https://api.test/api/auth/change-password'
+    ])
+    expect(fetchMock.mock.calls[1][1].body).toBeUndefined()
+    expect(fetchMock.mock.calls[2][1]).toMatchObject({
+      method: 'POST', body: fetchMock.mock.calls[0][1].body, headers: { Authorization: 'Bearer rotated' }
+    })
+  })
+  it('does not retry a password change if refresh switches accounts', async () => {
+    const { changePassword } = await import('../src/services/authService.js')
+    fetchMock.mockResolvedValueOnce(failure(401)).mockResolvedValueOnce(success(session('other-token', 'user-b')))
+    await expect(changePassword('current-password', 'new-password')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
   it('emits session expiry and clears the token when refresh is rejected', async () => {
     const expired = vi.fn(); events.addEventListener('techstock:session-expired', expired)

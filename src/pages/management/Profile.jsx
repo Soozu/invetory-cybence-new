@@ -6,6 +6,13 @@ import { changePassword } from '../../services/authService.js'
 import { can } from '../../lib/permissions.js'
 import { Badge, Button, Card, Field, InfoGrid, Modal, PageHeader, SectionHeading } from '../../components/ui.jsx'
 
+function warehouseAccess(session) {
+  if (session?.role === 'Administrator') return 'All warehouses'
+  const count = session?.warehouseIds?.length || 0
+  if (!count) return 'No warehouse access'
+  return count === 1 ? '1 assigned warehouse' : `${count} assigned warehouses`
+}
+
 export default function Profile() {
   const navigate = useNavigate()
   const { user: session, users, logs, logout } = useInventory()
@@ -17,9 +24,9 @@ export default function Profile() {
     ...session,
     name: `${session?.firstName || ''} ${session?.lastName || ''}`.trim(),
     initials: `${session?.firstName?.[0] || ''}${session?.lastName?.[0] || ''}`,
-    warehouse: 'All locations', status: session?.status, lastLogin: session?.lastLoginAt || 'Never'
+    warehouse: warehouseAccess(session), status: session?.status, lastLogin: session?.lastLoginAt || 'Never'
   }
-  const recent = logs.filter(row => row.user === user?.name).slice(0, 5)
+  const recent = logs.filter(row => row.userId && row.userId === session?.id).slice(0, 5)
 
   const submitPassword = async event => {
     event.preventDefault()
@@ -29,8 +36,7 @@ export default function Profile() {
     setPasswordError('')
     try {
       await changePassword(passwords.current, passwords.next)
-      await logout()
-      navigate('/login', { replace: true, state: { passwordChanged: true } })
+      await logout({ passwordChanged: true })
     } catch (error) {
       setPasswordError(error.message || 'Could not change password.')
     } finally { setSaving(false) }

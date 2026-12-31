@@ -1,4 +1,5 @@
 import { SortField } from './TrackingFilters.jsx'
+import { pageLocation } from '../../lib/privateUrls.js'
 import { supportsDocumentSortingAndDates, supportsReceiptRegister } from '../../lib/apiFeatures.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -26,7 +27,7 @@ function directoryFilters(query) {
 
 function updateWorkspaceQuery(setQuery, update, state) {
   // The address bar changes before React finishes rendering a navigation.
-  const next = new URLSearchParams(window.location.search)
+  const next = new URLSearchParams(pageLocation().search)
   update(next)
   setQuery(next, { replace: true, state })
 }

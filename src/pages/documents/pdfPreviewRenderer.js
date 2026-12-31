@@ -1,11 +1,14 @@
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import rendererUrl from 'pdfjs-dist/legacy/build/pdf.min.mjs?url'
 import worker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
-GlobalWorkerOptions.workerSrc = worker
-
-export function loadPdf(data) {
-  // Render page graphics only. This viewer never loads PDF scripting or actions.
-  return getDocument({ data: new Uint8Array(data), enableXfa: false, useWasm: false })
+export async function preparePdf(file) {
+  // Load the matching, pre-minified legacy build only when a PDF is opened.
+  const [{ getDocument, GlobalWorkerOptions }, data] = await Promise.all([
+    import(/* @vite-ignore */ rendererUrl), file.arrayBuffer()
+  ])
+  GlobalWorkerOptions.workerSrc = worker
+  // Allow callers to check cancellation before starting the worker.
+  return () => getDocument({ data: new Uint8Array(data), enableXfa: false, useWasm: false })
 }
 
 export function pixelRatio({ width, height }, requested) {

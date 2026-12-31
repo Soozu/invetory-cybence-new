@@ -4,6 +4,7 @@ import { FileSpreadsheet, Plus, Trash2 } from 'lucide-react'
 import { Button, PageHeader } from '../../components/ui.jsx'
 import { useInventory } from '../../context/InventoryContext.jsx'
 import { downloadXlsx } from '../../lib/export.js'
+import { safeMessage } from '../../lib/errors.js'
 import {
   ErrorLine, FormDialog, FormField, Resource, Rows, Section, clientChecklistLabels, dateInput, dateValue, employeeName,
   fieldsOf, idOptions, isClientChecklistItem, labelsFor, linkStyle, manilaInput, manilaToday, projectEndpoint, projectLink,
@@ -47,7 +48,7 @@ function WorkbookDialog({ onClose, onRead }) {
     {preview && <Rows rows={preview.rows} rowKey="row" columns={[
       { key:'row', label:'Excel row' }, { key:'description', label:'Description' },
       { key:'quantity', label:'Quantity', render: row => row.item?.quantity ?? '—' },
-      { key:'validation', label:'Validation', render: row => row.errors.length ? <span className="text-rose-700 dark:text-rose-400">{row.errors.join(' ')}</span> : 'Ready' },
+      { key:'validation', label:'Validation', render: row => row.errors.length ? <span className="text-rose-700 dark:text-rose-400">{row.errors.map(issue => safeMessage(issue, 'Check the values in this row and try again.')).join(' ')}</span> : 'Ready' },
     ]}/>}
   </FormDialog>
 }

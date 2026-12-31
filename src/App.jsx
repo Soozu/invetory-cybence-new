@@ -1,12 +1,12 @@
-import Attachments from './pages/Attachments.jsx'
-import Imports from './pages/Imports.jsx'
-import { lazy } from 'react'
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { supportsCompanyArchive, supportsReceiptRegister } from './lib/apiFeatures.js'
 import { ArrowLeft, SearchX } from 'lucide-react'
-import DashboardLayout from './layouts/DashboardLayout.jsx'
+const DashboardLayout = lazy(() => import('./layouts/DashboardLayout.jsx'))
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import Login from './pages/Login.jsx'
+const Attachments=lazy(()=>import('./pages/Attachments.jsx'))
+const Imports=lazy(()=>import('./pages/Imports.jsx'))
 const Dashboard=lazy(()=>import('./pages/Dashboard.jsx'))
 const Products=lazy(()=>import('./pages/products/Products.jsx'))
 const ProductDetails=lazy(()=>import('./pages/products/ProductDetails.jsx'))
@@ -85,10 +85,10 @@ const DocumentForm=lazy(()=>import('./pages/documents/DocumentForm.jsx'))
 const CompanyArchive = supportsCompanyArchive && lazy(() => import('./pages/documents/CompanyArchive.jsx'))
 const ReceiptRegister = supportsReceiptRegister && lazy(() => import('./pages/documents/ReceiptRegister.jsx'))
 const GenerateOmnibus=lazy(()=>import('./pages/documents/GenerateOmnibus.jsx'))
-import { Button, Card, EmptyState } from './components/ui.jsx'
+import { Button, Card, EmptyState, LoadingSkeleton } from './components/ui.jsx'
 
 function NotFound() { const navigate=useNavigate(); return <Card><EmptyState icon={SearchX} title="Page not found" description="The page you requested is not part of this inventory workspace." action={<Button icon={ArrowLeft} onClick={()=>navigate('/')}>Back to dashboard</Button>}/></Card> }
-export default function App() { return <Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedRoute/>}><Route element={<DashboardLayout/>}>
+export default function App() { return <Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedRoute/>}><Route element={<Suspense fallback={<LoadingSkeleton rows={6}/>}><DashboardLayout/></Suspense>}>
   <Route path="/" element={<Dashboard/>}/><Route path="/attachments" element={<Attachments/>}/><Route path="/imports" element={<Imports/>}/>
   <Route path="/documents" element={<Documents/>}/>
   {/* Reserve these paths so disabled pages never match /documents/:id. */}

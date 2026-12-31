@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { pageLocation } from '../../lib/privateUrls.js'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Download, FileText, X } from 'lucide-react'
 import ServerPagination from '../../components/ServerPagination.jsx'
@@ -23,7 +24,7 @@ export default function FiledScans() {
     q, type, view, clientId, page:query.get('page'),
   }))
   function update(changes) {
-    const next = updateFilters(new URLSearchParams(window.location.search), changes, 'active')
+    const next = updateFilters(new URLSearchParams(pageLocation().search), changes, 'active')
     setQuery(next, { replace: true })
   }
   async function download(attachment) {

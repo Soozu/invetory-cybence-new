@@ -1,5 +1,6 @@
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Folder, FolderCheck, LoaderCircle, ZoomIn, ZoomOut } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { labels } from '../pages/documents/documentTracking.js'
 import { Button, IconButton } from './ui.jsx'
 import { ClientChoice, ScanFields } from './ScanFiling.jsx'
@@ -78,7 +79,7 @@ function Details({ batch }) {
       <p className="text-xs font-semibold">{!clients.length ? 'No match. Check the spelling or try a shorter client name.'
         : group.client ? 'File under' : 'Check the paper and choose a client'}</p>
       {!clients.length && <div className="flex items-center gap-3 text-xs">
-        <a className="text-[var(--accent)] underline" href="/procurement/clients" target="_blank" rel="noreferrer">Check client directory</a>
+        <Link className="text-[var(--accent)] underline" to="/procurement/clients" target="_blank" rel="noreferrer">Check client directory</Link>
         <Button type="button" variant="secondary" size="sm" onClick={() => update({ matches:null })}>Search again</Button>
       </div>}
       <div className="max-h-48 space-y-2 overflow-auto">

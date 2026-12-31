@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, LoaderCircle, Printer, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight, FileText, LoaderCircle, Printer, X } from 'lucide-react'
 import { Button, IconButton } from '../../components/ui.jsx'
 import { downloadExport } from './documentTracking.js'
+import { pixelRatio, preparePdf, printPdf } from './pdfPreviewRenderer.js'
 
 const zoomLevels = [50, 75, 100, 125, 150, 200]
 
@@ -13,14 +14,12 @@ function PreviewMessage({ children, loading = false, error = false }) {
   </div>
 }
 
-function ZoomSelect({ zoom, onZoom, fit = false }) {
+function ZoomSelect({ zoom, onZoom }) {
   return <label className="inline-flex items-center">
     <span className="sr-only">Zoom</span>
     <select className="rounded-lg border divider bg-[var(--surface)] px-2 py-1.5 text-[13px] font-semibold" value={zoom} onChange={event => onZoom(event.target.value)}>
-      {fit && <>
-        <option value="fit">Fit width</option>
-        <option value="page">Fit page</option>
-      </>}
+      <option value="fit">Fit width</option>
+      <option value="page">Fit page</option>
       {zoomLevels.map(level => <option value={level} key={level}>{level}%</option>)}
     </select>
   </label>
@@ -110,12 +109,9 @@ function PdfPage({ pdf, pageNumber, zoom, pixelRatio }) {
 }
 
 export default function DocumentExportPreview({ preview, close, retry, restoreFocus, documentLabel }) {
-  const { blob, filename, format, html, error } = preview
-  const isPdf = format === 'pdf'
-  const fileType = isPdf ? 'PDF' : 'Excel'
-  const FileIcon = isPdf ? FileText : FileSpreadsheet
+  const { blob, filename, error } = preview
   const [page, setPage] = useState(1)
-  const [zoom, setZoom] = useState(isPdf ? 'fit' : '100')
+  const [zoom, setZoom] = useState('fit')
   const [renderer, setRenderer] = useState(null)
   const [renderError, setRenderError] = useState(false)
   const [printError, setPrintError] = useState(false)
@@ -124,15 +120,15 @@ export default function DocumentExportPreview({ preview, close, retry, restoreFo
   const title = useRef(null)
 
   useEffect(() => {
-    if (!isPdf || !blob) return
+    if (!blob) return
     let active = true
     let task
     async function load() {
-      const [module, data] = await Promise.all([import('./pdfPreviewRenderer.js'), blob.arrayBuffer()])
+      const loadPdf = await preparePdf(blob)
       if (!active) return
-      task = module.loadPdf(data)
+      task = loadPdf()
       const pdf = await task.promise
-      if (active) setRenderer({ pdf, printPdf: module.printPdf, pixelRatio: module.pixelRatio })
+      if (active) setRenderer({ pdf, printPdf, pixelRatio })
     }
     load().catch(() => { if (active) setRenderError(true) })
     return () => {
@@ -140,7 +136,7 @@ export default function DocumentExportPreview({ preview, close, retry, restoreFo
       printJob.current?.abort()
       task?.destroy().catch(() => {})
     }
-  }, [isPdf, blob])
+  }, [blob])
 
   async function print() {
     if (printJob.current || !renderer) return
@@ -158,25 +154,24 @@ export default function DocumentExportPreview({ preview, close, retry, restoreFo
     }
   }
 
-  const sheetScale = Number(zoom) / 100
   return <Dialog.Root open onOpenChange={open => { if (!open) close() }}>
     <Dialog.Portal>
       <Dialog.Overlay className="modal-overlay" />
-      <Dialog.Content className="modal-content flex !h-[min(900px,calc(100dvh-36px))] !max-h-none !w-[min(1160px,calc(100vw-32px))] flex-col !overflow-hidden !rounded-2xl max-sm:!h-[calc(100dvh-16px)] max-sm:!w-[calc(100vw-16px)]" data-format={format}
+      <Dialog.Content className="modal-content flex !h-[min(900px,calc(100dvh-36px))] !max-h-none !w-[min(1160px,calc(100vw-32px))] flex-col !overflow-hidden !rounded-2xl max-sm:!h-[calc(100dvh-16px)] max-sm:!w-[calc(100vw-16px)]" data-format="pdf"
         onOpenAutoFocus={event => { event.preventDefault(); title.current?.focus() }}
         onCloseAutoFocus={event => { event.preventDefault(); restoreFocus() }}>
         <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b divider p-2.5 md:grid-cols-[auto_minmax(0,1fr)_auto_auto] md:gap-3 md:px-5 md:py-4">
-          <span className={`grid size-10 place-items-center rounded-xl ${isPdf ? 'bg-rose-50 text-rose-700 dark:bg-rose-400/10 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300'}`} aria-hidden="true"><FileIcon size={22} /></span>
+          <span className="grid size-10 place-items-center rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-400/10 dark:text-rose-300" aria-hidden="true"><FileText size={22} /></span>
           <div className="min-w-0">
-            <Dialog.Title ref={title} tabIndex={-1} className="font-display text-base font-bold tracking-tight outline-none sm:text-lg">{fileType} preview</Dialog.Title>
+            <Dialog.Title ref={title} tabIndex={-1} className="font-display text-base font-bold tracking-tight outline-none sm:text-lg">PDF preview</Dialog.Title>
             <Dialog.Description className="truncate text-[13px] subtle" title={filename || documentLabel}>{filename || documentLabel}</Dialog.Description>
           </div>
           <div className="col-span-full flex flex-wrap items-center gap-1.5 md:col-auto">
-            {isPdf && <Button icon={Printer} variant="secondary" disabled={!renderer} loading={printing} onClick={print}>
+            <Button icon={Printer} variant="secondary" disabled={!renderer} loading={printing} onClick={print}>
               {printing ? 'Preparing PDF…' : 'Print PDF'}
-            </Button>}
-            {isPdf && <IconButton icon={ArrowUpRight} label="Open original PDF" disabled={!blob} onClick={() => openOriginal(blob)} />}
-            <Button icon={ArrowDownToLine} disabled={!blob} onClick={() => downloadExport(preview)}>Download {fileType}</Button>
+            </Button>
+            <IconButton icon={ArrowUpRight} label="Open original PDF" disabled={!blob} onClick={() => openOriginal(blob)} />
+            <Button icon={ArrowDownToLine} disabled={!blob} onClick={() => downloadExport(preview)}>Download PDF</Button>
           </div>
           <Dialog.Close asChild><IconButton icon={X} label="Close preview" className="max-md:col-start-3 max-md:row-start-1" /></Dialog.Close>
         </header>
@@ -187,10 +182,6 @@ export default function DocumentExportPreview({ preview, close, retry, restoreFo
             <span aria-live="polite">Page <strong>{page}</strong> of {renderer.pdf.numPages}</span>
             <IconButton icon={ChevronRight} label="Next page" disabled={page >= renderer.pdf.numPages} onClick={() => setPage(page + 1)} />
           </div>
-          <ZoomSelect zoom={zoom} onZoom={setZoom} fit />
-        </div>}
-        {!isPdf && html && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b divider bg-[var(--surface-muted)] px-2.5 py-1.5 text-[13px] tabular-nums sm:px-5" role="group" aria-label="Excel view controls">
-          <div className="inline-flex items-center gap-2 py-1.5 font-semibold"><FileSpreadsheet aria-hidden="true" size={16} /> Worksheet</div>
           <ZoomSelect zoom={zoom} onZoom={setZoom} />
         </div>}
         {printing && <span role="status" className="sr-only">Preparing PDF for printing.</span>}
@@ -199,18 +190,11 @@ export default function DocumentExportPreview({ preview, close, retry, restoreFo
         {error ? <PreviewMessage error>
           <p>{error}</p>
           <Button variant="secondary" onClick={retry}>Try again</Button>
-        </PreviewMessage> : !blob || (isPdf && !renderer && !renderError) ? <PreviewMessage loading>Preparing {fileType} preview…</PreviewMessage>
+        </PreviewMessage> : !blob || (!renderer && !renderError) ? <PreviewMessage loading>Preparing PDF preview…</PreviewMessage>
           : renderError ? <PreviewMessage error>
             <p>This PDF could not be displayed in the preview.</p>
             <Button variant="secondary" icon={ArrowUpRight} onClick={() => openOriginal(blob)}>Open original PDF</Button>
-          </PreviewMessage> : isPdf ? <PdfPage pdf={renderer.pdf} pageNumber={page} zoom={zoom} pixelRatio={renderer.pixelRatio} />
-            : html ? <div className="flex min-h-0 flex-1 overflow-hidden bg-emerald-50 p-[clamp(8px,2vw,20px)] dark:bg-[#152726]">
-              <div className="w-full overflow-hidden rounded-lg border divider bg-white shadow-sm">
-                <iframe className="block origin-top-left border-0 bg-white" title="Excel worksheet" sandbox="" srcDoc={html} style={{
-                  width: `${100 / sheetScale}%`, height: `${100 / sheetScale}%`, transform: `scale(${sheetScale})`,
-                }} />
-              </div>
-            </div> : <PreviewMessage error>Worksheet preview is unavailable. Download the Excel file to view it.</PreviewMessage>}
+          </PreviewMessage> : <PdfPage pdf={renderer.pdf} pageNumber={page} zoom={zoom} pixelRatio={renderer.pixelRatio} />}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>

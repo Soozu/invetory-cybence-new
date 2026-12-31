@@ -6,7 +6,7 @@ import { Badge, Button, Card, LoadingSkeleton, PageHeader } from '../../componen
 import { useInventory } from '../../context/InventoryContext.jsx'
 import { DocumentActions, DocumentError } from './DocumentActions.jsx'
 import DocumentExportPreview from './DocumentExportPreview.jsx'
-import { amount, BILLING, QUOTE, documentDate, documentList, getExport, itemTotal, labels, useTrackingResource } from './documentTracking.js'
+import { amount, BILLING, QUOTE, documentDate, documentList, downloadExport, getExport, itemTotal, labels, useTrackingResource } from './documentTracking.js'
 
 function LineItems({ record, products }) {
   const quote = record.type === QUOTE
@@ -82,6 +82,8 @@ export default function DocumentDetail() {
   const { products, warehouses } = useInventory()
   const resource = useTrackingResource(`/documents/${id}`)
   const [preview, setPreview] = useState(null)
+  const [excel, setExcel] = useState(null)
+  const downloading = excel?.id === id && excel.loading
   const previewTrigger = useRef(null)
   if (resource.loading) return <LoadingSkeleton rows={5} />
   if (resource.error) return <DocumentError message={resource.error} onRetry={resource.reload} />
@@ -113,12 +115,23 @@ export default function DocumentDetail() {
     ] : []),
   ]
 
-  async function openPreview(format, trigger) {
+  async function downloadExcel() {
+    const request = { id, loading: true }
+    setExcel(request)
+    try {
+      downloadExport(await getExport(record, 'excel'))
+      setExcel(current => current === request ? null : current)
+    } catch (failure) {
+      setExcel(current => current === request ? { id, error: failure.message || 'Could not download the Excel file.' } : current)
+    }
+  }
+
+  async function openPreview(trigger) {
     if (trigger) previewTrigger.current = trigger
     const request = Symbol()
-    setPreview({ format, request, documentId: id })
+    setPreview({ request, documentId: id })
     try {
-      const exported = await getExport(record, format)
+      const exported = await getExport(record, 'pdf')
       setPreview(current => current?.request === request ? { ...current, ...exported } : current)
     } catch (failure) {
       setPreview(current => current?.request === request ? { ...current, error: failure.message } : current)
@@ -137,11 +150,14 @@ export default function DocumentDetail() {
           <Badge tone="warning">Draft</Badge>
           <Button onClick={() => navigate(`/documents/${id}/edit`, { state })}>Continue billing</Button>
         </> : <>
-          <Button variant="secondary" icon={FileText} aria-haspopup="dialog" onClick={event => openPreview('pdf', event.currentTarget)}>Preview PDF</Button>
-          <Button variant="secondary" icon={FileSpreadsheet} aria-haspopup="dialog" onClick={event => openPreview('excel', event.currentTarget)}>Preview Excel</Button>
+          <Button variant="secondary" icon={FileText} aria-haspopup="dialog" onClick={event => openPreview(event.currentTarget)}>Preview PDF</Button>
+          <Button variant="secondary" icon={FileSpreadsheet} loading={downloading} onClick={downloadExcel}>
+            {downloading ? 'Preparing Excel…' : 'Download Excel'}
+          </Button>
         </>}
         <DocumentActions detail record={record} onChanged={resource.reload} onDeleted={() => navigate(list, { state: listState })} navigationState={state} />
       </>} />
+    {excel?.id === id && excel.error && <div className="mb-4"><DocumentError message={excel.error} onRetry={downloadExcel} /></div>}
     {supportsCompanyArchive && record.archivePdfPending && <div className="mb-4 flex flex-wrap items-center gap-3 text-sm subtle" role="status">
       <span>{record.archivePdfError
         ? `Company Archive PDF will retry automatically. ${record.archivePdfError}`
@@ -168,6 +184,6 @@ export default function DocumentDetail() {
       <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{details.notes}</p>
     </Card>}
     {preview?.documentId === id && <DocumentExportPreview preview={preview} documentLabel={record.name || documentLabel}
-      close={() => setPreview(null)} retry={() => openPreview(preview.format)} restoreFocus={() => previewTrigger.current?.focus()} />}
+      close={() => setPreview(null)} retry={() => openPreview()} restoreFocus={() => previewTrigger.current?.focus()} />}
   </>
 }

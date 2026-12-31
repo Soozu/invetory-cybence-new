@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ArrowLeft, ChevronLeft, ChevronRight, FolderCheck, Search, ZoomIn, ZoomOut } from 'lucide-react'
 import { Button, IconButton } from './ui.jsx'
 import { labels } from '../pages/documents/documentTracking.js'
@@ -152,7 +153,7 @@ export default function ScanFiling({ pages, clientId, initialConfidential = fals
         {matches && <div tabIndex={-1} ref={results} className="space-y-2 outline-none" aria-live="polite">
           <p className="text-sm font-semibold">{matches.clients.length ? 'Choose the client to file under' : 'No matching client'}</p>
           {matches.clients.map(client => <ClientChoice key={client.id} fields={fields} client={client} selected={selected?.id === client.id} onSelect={() => choose(client)}/>)}
-          {!clientId && <p className="text-xs leading-5 subtle">Missing the right client? Try a shorter name or <a href="/procurement/clients" target="_blank" rel="noreferrer" className="underline">check Procuring Entities</a>, then search again.</p>}
+          {!clientId && <p className="text-xs leading-5 subtle">Missing the right client? Try a shorter name or <Link to="/procurement/clients" target="_blank" rel="noreferrer" className="underline">check Procuring Entities</Link>, then search again.</p>}
         </div>}
         {selected && <div ref={confirmation} className="space-y-3 border-t divider pt-3 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" checked={confidential} onChange={e => { setConfidential(e.target.checked); upload.current = null; setConfirmed(false) }}/>Confidential attachment</label>

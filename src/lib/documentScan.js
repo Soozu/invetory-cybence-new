@@ -1,4 +1,5 @@
 import { pdfLines } from './scanFields.js'
+import { pixelRatio, preparePdf } from '../pages/documents/pdfPreviewRenderer.js'
 
 export const pageLimit = 12
 export const batchBytes = 40 * 1024 * 1024
@@ -93,8 +94,9 @@ async function preparePage(image) {
 }
 
 async function readPdf(file, remaining, signal, keepOriginal) {
-  const { loadPdf, pixelRatio } = await import('../pages/documents/pdfPreviewRenderer.js')
-  const task = loadPdf(await file.arrayBuffer())
+  const loadPdf = await preparePdf(file)
+  signal.throwIfAborted()
+  const task = loadPdf()
   const cancel = () => { task.destroy().catch(() => {}) }
   signal.addEventListener('abort', cancel, { once: true })
   try {

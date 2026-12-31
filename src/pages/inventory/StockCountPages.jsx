@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ClipboardList, Plus } from 'lucide-react'
 import { useInventory } from '../../context/InventoryContext.jsx'
+import { useUnsavedChanges } from '../../hooks/useUnsavedScan.js'
 import { can } from '../../lib/permissions.js'
+import { countDraft, countEntry, countItem, countVariance, editCountDraft, maxStockQuantity } from '../../lib/stockEntries.js'
 import { Badge, Button, Card, EmptyState, Field, FilterBar, InfoGrid, LoadingSkeleton, Modal, PageHeader, SearchInput, Select } from '../../components/ui.jsx'
 import ScanInput from '../../components/ScanInput.jsx'
 import ServerTable from '../../components/ServerTable.jsx'
@@ -10,7 +12,6 @@ import * as api from '../../services/stockCountService.js'
 
 const statuses = ['DRAFT', 'IN_PROGRESS', 'SUBMITTED', 'APPROVED', 'CANCELLED']
 const label = value => value.toLowerCase().replaceAll('_', ' ').replace(/^./, char => char.toUpperCase())
-const scans = value => value.split(/\r?\n/).map(serial => serial.trim()).filter(Boolean)
 const date = value => value ? new Date(value).toLocaleString() : '—'
 function ErrorState({ error, retry }) { return <Card><EmptyState title={error.status === 403 ? 'Access denied' : error.status === 404 ? 'Stock count not found' : 'Unable to load stock counts'} description={error.message} action={<Button variant="secondary" onClick={retry}>Try again</Button>}/></Card> }
 
@@ -40,29 +41,18 @@ export function StockCountDetail() {
   const [drafts, setDrafts] = useState({}), [error, setError] = useState(null), [loading, setLoading] = useState(true), [pending, setPending] = useState(false), [actionError, setActionError] = useState(''), [confirm, setConfirm] = useState(''), [version, setVersion] = useState(0)
   const dirty = Object.keys(drafts).length > 0, editable = count?.status === 'IN_PROGRESS' && can(user, 'stock_counts.EDIT')
   useEffect(() => { let active = true; setLoading(true); setError(null); Promise.all([api.getCount(id), api.getCountItems(id, query)]).then(([metadata, items]) => { if (active) { setCount(metadata.data); setResult(items); setDrafts({}) } }).catch(err => { if (active) setError(err) }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [id, query, version])
-  useEffect(() => {
-    if (!dirty) return
-    const warn = event => { event.preventDefault(); event.returnValue = '' }
-    const leave = event => {
-      const link = event.target.closest?.('a[href]')
-      if (link && new URL(link.href).pathname !== window.location.pathname && !window.confirm('Leave this stock count and discard unsaved edits?')) { event.preventDefault(); event.stopPropagation() }
-    }
-    window.addEventListener('beforeunload', warn); document.addEventListener('click', leave, true)
-    return () => { window.removeEventListener('beforeunload', warn); document.removeEventListener('click', leave, true) }
-  }, [dirty])
-  const draft = row => drafts[row.id] || { countedQuantity: row.countedQuantity === null ? '' : String(row.countedQuantity), serialText: row.scannedSerials.join('\n'), notes: row.notes || '' }
-  const edit = (row, key, value) => setDrafts(current => ({ ...current, [row.id]: { ...draft(row), [key]: value } }))
+  useUnsavedChanges(dirty)
+  const draft = row => drafts[row.id] || countDraft(row)
+  const edit = (row, key, value) => {
+    setActionError('')
+    setDrafts(current => ({ ...current, [row.id]: editCountDraft(current[row.id] || countDraft(row), key, value) }))
+  }
   async function action(event) {
     setPending(true); setActionError('')
     try {
       if (event === 'save') {
-        const items = Object.entries(drafts).map(([itemId, values]) => {
-          const row = result.data.find(item => item.id === itemId), serialNumbers = scans(values.serialText)
-          const quantity = row.product.trackSerialNumbers ? serialNumbers.length : Number(values.countedQuantity)
-          if (!row.product.trackSerialNumbers && values.countedQuantity.trim() === '') throw new Error('Enter a quantity for every edited line, including zero when not found.')
-          if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error('Counted quantities must be whole numbers of zero or more.')
-          return { id: itemId, countedQuantity: quantity, serialNumbers, notes: values.notes }
-        })
+        const items = Object.entries(drafts).map(([itemId, values]) =>
+          countItem(result.data.find(item => item.id === itemId), values))
         await api.saveCountItems(id, items)
       } else { await api.transitionCount(id, event); if (event === 'approve') await refreshData() }
       notify(event === 'save' ? 'Count lines saved.' : `Stock count ${event} completed.`); setConfirm(''); setDrafts({}); setVersion(v => v + 1)
@@ -83,8 +73,32 @@ export function StockCountDetail() {
       <ServerTable rows={result.data} pagination={result.pagination} disabled={dirty || pending} onPage={page => setQuery(current => ({ ...current, page }))} emptyTitle="No count lines found" emptyDescription="Try another search." columns={[
         { key: 'product', label: 'Product', render: row => <div className="min-w-40"><div className="font-semibold">{row.product.name}</div><div className="mt-1 text-xs subtle">{row.product.sku}</div>{row.product.trackSerialNumbers && <Badge>Serialized</Badge>}</div> },
         { key: 'expectedQuantity', label: 'Expected' },
-        { key: 'countedQuantity', label: 'Counted', render: row => row.product.trackSerialNumbers ? <div className="min-w-48"><div className="mb-2 text-xs">{editable ? scans(draft(row).serialText).length : row.countedQuantity ?? 'Not counted'} units</div>{editable ? <textarea aria-label={`Scanned serials for ${row.product.sku}`} placeholder="One serial per line; leave empty for zero" disabled={pending} className="field min-h-24" value={draft(row).serialText} onChange={event => edit(row, 'serialText', event.target.value)}/> : <div className="max-h-40 overflow-auto whitespace-pre-line text-xs">{row.scannedSerials.join('\n') || 'No scanned serials'}</div>}<div className="mt-2">{editable && <ScanInput serial disabled={pending} label={`Scan serial for ${row.product.sku}`} onScan={value => { const values = scans(draft(row).serialText); if (values.some(serial => serial.toUpperCase() === value.toUpperCase())) { setActionError("This serial is already scanned for this line."); return } edit(row, "serialText", [...values, value].join("\n")) }}/>}</div>{editable && row.countedQuantity === null && !drafts[row.id] && <Button variant="ghost" size="sm" disabled={pending} onClick={() => edit(row, 'serialText', '')}>Confirm zero units</Button>}</div> : editable ? <input type="number" min="0" step="1" aria-label={`Counted quantity for ${row.product.sku}`} disabled={pending} className="field w-24" value={draft(row).countedQuantity} onChange={event => edit(row, 'countedQuantity', event.target.value)}/> : row.countedQuantity ?? 'Not counted' },
-        { key: 'variance', label: 'Variance', render: row => { const values = draft(row), quantity = row.product.trackSerialNumbers ? scans(values.serialText).length : Number(values.countedQuantity); return drafts[row.id] ? quantity - row.expectedQuantity : row.variance ?? '—' } },
+        { key: 'countedQuantity', label: 'Counted', render: row => {
+          const values = draft(row)
+          if (!row.product.trackSerialNumbers) return editable
+            ? <input type="number" min="0" max={maxStockQuantity} step="1" aria-label={`Counted quantity for ${row.product.sku}`} disabled={pending} className="field w-24"
+                value={values.countedQuantity} onChange={event => edit(row, 'countedQuantity', event.target.value)}/>
+            : row.countedQuantity ?? 'Not counted'
+
+          const { countedQuantity, serialNumbers } = countEntry(row, values)
+          const quantity = editable ? countedQuantity : row.countedQuantity
+          return <div className="min-w-48">
+            <div className="mb-2 text-xs">{quantity == null ? 'Not counted' : `${quantity} units`}</div>
+            {editable ? <>
+              <textarea aria-label={`Scanned serials for ${row.product.sku}`} placeholder="One serial per line" disabled={pending}
+                className="field min-h-24" value={values.serialText} onChange={event => edit(row, 'serialText', event.target.value)}/>
+              <div className="mt-2"><ScanInput serial disabled={pending} label={`Scan serial for ${row.product.sku}`} onScan={value => {
+                if (serialNumbers.some(serial => serial.toUpperCase() === value.toUpperCase())) {
+                  setActionError('This serial is already scanned for this line.')
+                  return
+                }
+                edit(row, 'serialText', [...serialNumbers, value].join('\n'))
+              }}/></div>
+              {quantity === null && <Button variant="ghost" size="sm" disabled={pending} onClick={() => edit(row, 'zeroConfirmed', true)}>Confirm zero units</Button>}
+            </> : <div className="max-h-40 overflow-auto whitespace-pre-line text-xs">{values.serialText || 'No scanned serials'}</div>}
+          </div>
+        } },
+        { key: 'variance', label: 'Variance', render: row => countVariance(row, drafts[row.id]) ?? '—' },
         { key: 'serials', label: 'Serial reconciliation', render: row => row.product.trackSerialNumbers ? <details className="min-w-48 text-xs"><summary className="cursor-pointer font-semibold text-brand-600">Review serial differences</summary>{[['Expected', row.expectedSerials], ['Scanned', row.scannedSerials], ['Missing', row.missingSerials], ['Unexpected', row.unexpectedSerials]].map(([name, values]) => <div className="mt-3" key={name}><strong>{name} ({values.length})</strong><div className="max-h-32 overflow-auto whitespace-pre-line subtle">{values.join('\n') || 'None'}</div></div>)}</details> : '—' },
         { key: 'notes', label: 'Notes', render: row => editable ? <textarea aria-label={`Count notes for ${row.product.sku}`} disabled={pending} className="field min-w-40" maxLength={4000} value={draft(row).notes} onChange={event => edit(row, 'notes', event.target.value)}/> : <div className="max-w-48 text-xs">{row.notes || '—'}{row.adjustment && <p className="mt-2 font-semibold text-brand-600">{row.adjustment.referenceNumber}</p>}</div> }
       ]}/>

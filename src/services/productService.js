@@ -1,5 +1,15 @@
 import { apiOrigin, apiRequest } from '../lib/api.js'
 
+export function productSupplierId({ id, supplier }, { products, suppliers }) {
+  // A product editor can see a linked supplier's name without access to the supplier list.
+  // Omit unchanged links from updates. Only an explicit clear should send null.
+  if (id && (supplier === undefined || supplier === products.find(row => row.id === id)?.supplier)) return undefined
+  if (!supplier) return null
+  const selected = suppliers.find(row => row.name === supplier)
+  if (!selected) throw new Error('Choose a valid supplier.')
+  return selected.id
+}
+
 export const getProducts = (params = {}) => apiRequest('/products', { params })
 export const getProduct = id => apiRequest(`/products/${id}`)
 export const createProduct = data => apiRequest('/products', { method: 'POST', body: data })

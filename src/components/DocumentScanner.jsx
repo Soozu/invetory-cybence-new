@@ -4,7 +4,7 @@ import { Button, IconButton, Modal } from './ui.jsx'
 import ScanCamera from './ScanCamera.jsx'
 import PrinterScanner from './PrinterScanner.jsx'
 import { scannerDrivers } from '../lib/localScanner.js'
-import { useUnsavedScan } from '../hooks/useUnsavedScan.js'
+import { useUnsavedChanges } from '../hooks/useUnsavedScan.js'
 import ScanPagePreview from './ScanPagePreview.jsx'
 import ScanFiling from './ScanFiling.jsx'
 import ScanBatch from './ScanBatch.jsx'
@@ -35,6 +35,7 @@ function PageStrip({ pages, selected, select }) {
 
 function ScanDialog({ close, onUse, maxBytes, onFiled, onBatchFiled, clientId, confidential, allowPrinter, onReceipts, singleReceipt }) {
   const [drivers, setDrivers] = useState([])
+  const [discoveryFailed, setDiscoveryFailed] = useState(false)
   const [printer, setPrinter] = useState(false)
   const [previous, setPrevious] = useState(null)
   const [filing, setFiling] = useState(false)
@@ -53,15 +54,20 @@ function ScanDialog({ close, onUse, maxBytes, onFiled, onBatchFiled, clientId, c
   const operation = useRef(null)
   const page = pages[selected]
   const full = pages.length >= pageLimit
-  useUnsavedScan(Boolean(pages.length && !saved))
+  useUnsavedChanges(Boolean(pages.length && !saved))
 
   useEffect(() => () => operation.current?.abort(), [])
   useEffect(() => {
     if (!allowPrinter) return
     const controller = new AbortController()
+    setDiscoveryFailed(false)
     scannerDrivers(controller.signal).then(list => {
       if (!controller.signal.aborted) setDrivers(list)
-    }).catch(() => {}) // The optional local helper may be unavailable.
+    }).catch(failure => {
+      // Disabled installations return no drivers. Older hosts may omit the route.
+      if (controller.signal.aborted || [401, 403, 404].includes(failure?.status)) return
+      setDiscoveryFailed(true)
+    })
     return () => controller.abort()
   }, [allowPrinter])
 
@@ -190,6 +196,9 @@ function ScanDialog({ close, onUse, maxBytes, onFiled, onBatchFiled, clientId, c
         <h3 className="font-display text-base font-bold">Add your first page</h3>
         <p className="mt-1 text-sm subtle">{printerAvailable ? 'Use a scanner, take a photo or drop files here.' : 'Take a photo or drop files here.'}</p>
         <div className="mt-5 flex flex-wrap justify-center gap-2 max-sm:[&>button]:w-full">{sourceButtons}</div>
+        {allowPrinter && discoveryFailed && !printerAvailable && <p role="status" className="mt-3 max-w-sm text-xs leading-5 text-amber-800 dark:text-amber-200">
+          We could not check for local scanners. Use the camera, choose files or reopen this window to try again.
+        </p>}
         <p className="mt-5 text-xs leading-5 subtle">JPEG, PNG, WebP or PDF · Up to {pageLimit} pages · 40 MB per batch</p>
         <p className="text-xs leading-5 subtle">{onReceipts ? 'Each purchase gets its own PDF after review.' : 'PDF pages are imported as images.'}</p>
       </div>}
